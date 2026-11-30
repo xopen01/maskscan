@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#111111">
+<title>Scan</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <ol class="steps">
+    <li data-step="capture" class="on">촬영</li>
+    <li data-step="ocr">인식</li>
+    <li data-step="review">검토·보내기</li>
+  </ol>
+  <button id="btn-wipe" class="link danger" type="button">전체 삭제</button>
+</header>
+
+<!-- ① 촬영 -->
+<section id="s-capture" class="screen on">
+  <div class="viewer">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="frame"></div>
+    <div id="flash" class="flash"></div>
+    <div id="cam-msg" class="cam-msg hidden">
+      <p id="cam-msg-text">카메라를 켜는 중…</p>
+      <button id="btn-cam" class="btn" type="button">카메라 켜기</button>
+    </div>
+  </div>
+  <div class="cap-bar">
+    <div class="mode" role="radiogroup" aria-label="촬영 대상">
+      <button type="button" data-mode="paper" class="on" role="radio" aria-checked="true">종이</button>
+      <button type="button" data-mode="screen" role="radio" aria-checked="false">모니터</button>
+    </div>
+    <button id="btn-shutter" class="shutter" type="button" aria-label="촬영"></button>
+    <button id="btn-to-ocr" class="btn primary" type="button" disabled>인식 <span id="shot-count">0</span>장</button>
+  </div>
+  <ul id="thumbs" class="thumbs"></ul>
+  <p id="mode-tip" class="tip">종이: 그림자 없이 위에서 수직으로 찍어 주세요.</p>
+</section>
+
+<!-- ② 인식 -->
+<section id="s-ocr" class="screen">
+  <div class="pad">
+    <p id="ocr-status" class="status">글자 인식 준비 중…</p>
+    <div class="bar"><div id="ocr-bar"></div></div>
+    <ul id="ocr-list" class="ocr-list"></ul>
+    <p class="tip">모든 처리는 이 폰 안에서만 이루어집니다.</p>
+  </div>
+</section>
+
+<!-- ③ 검토·보내기 -->
+<section id="s-review" class="screen">
+  <div class="rv-tools">
+    <span id="cand-info" class="cand-info"></span>
+    <button id="btn-cand-all" class="btn small" type="button">후보 모두 이름으로</button>
+    <button id="btn-edit" class="btn small" type="button">직접 수정</button>
+    <button id="btn-more" class="btn small" type="button">+ 추가 촬영</button>
+  </div>
+  <p id="edited-note" class="edited-note hidden">직접 수정한 내용입니다. <button id="btn-edit-undo" class="link" type="button">수정 취소</button></p>
+  <div id="rv-text" class="rv-text"></div>
+  <textarea id="rv-edit" class="rv-edit hidden" spellcheck="false"></textarea>
+  <details id="map-box" class="map-box">
+    <summary>치환표 <span id="map-count"></span> <small>(화면에만 표시, 보내지 않음)</small></summary>
+    <table id="map-table"><tbody></tbody></table>
+  </details>
+  <div class="hint">노란 글자: 이름 후보 → 탭해서 확정 · 글자를 길게 눌러 선택하면 이름으로 지정할 수 있어요.</div>
+  <div class="send-bar">
+    <button id="btn-copy" class="btn" type="button">복사</button>
+    <button id="btn-share" class="btn primary" type="button">공유 (Claude로)</button>
+  </div>
+  <button id="btn-pick" class="pick hidden" type="button">선택한 글자를 이름으로 지정</button>
+</section>
+
+<!-- 작은 선택창 -->
+<div id="pop" class="pop hidden" role="dialog">
+  <p id="pop-text"></p>
+  <div id="pop-btns" class="pop-btns"></div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="lib/tesseract.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

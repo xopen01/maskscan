@@ -1,0 +1,443 @@
+import { startCamera, stopCamera, capture, cameraOn } from './camera.js';
+import { initOcr, recognize, setProgressHandler } from './ocr.js';
+import { createSession, analyze, toPlain, addName, removeName, rejectCandidate, ignorePii, KIND_NAME } from './mask.js';
+
+const $ = (s) => document.querySelector(s);
+
+// ---------- 상태(메모리에만 보관) ----------
+const state = {
+  mode: 'paper',
+  pages: [],          // { id, blob, url, mode, text }
+  session: createSession(),
+  edited: null,       // 직접 수정한 최종 텍스트
+  result: null,
+  pickText: '',
+};
+let pageSeq = 0;
+
+// ---------- 화면 전환 ----------
+function show(step) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 's-' + step));
+  document.querySelectorAll('.steps li').forEach((li) => li.classList.toggle('on', li.dataset.step === step));
+  if (step === 'capture') openCamera(); else stopCamera();
+  hidePop();
+  $('#btn-pick').classList.add('hidden');
+}
+
+function toast(msg, ms = 1800) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.add('hidden'), ms);
+}
+
+// 작은 선택창: buttons = [{label, cls, fn}]
+function pop(text, buttons) {
+  $('#pop-text').textContent = text;
+  const box = $('#pop-btns');
+  box.replaceChildren();
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'btn ' + (b.cls || '');
+    el.textContent = b.label;
+    el.addEventListener('click', () => { hidePop(); b.fn && b.fn(); });
+    box.appendChild(el);
+  }
+  $('#pop').classList.remove('hidden');
+}
+function hidePop() { $('#pop').classList.add('hidden'); }
+
+// ---------- ① 촬영 ----------
+async function openCamera() {
+  const msg = $('#cam-msg');
+  if (cameraOn()) return;
+  msg.classList.remove('hidden');
+  $('#cam-msg-text').textContent = '카메라를 켜는 중…';
+  try {
+    await startCamera($('#video'));
+    msg.classList.add('hidden');
+  } catch (e) {
+    $('#cam-msg-text').textContent = (e && e.name === 'NotAllowedError')
+      ? '카메라 권한이 필요합니다. 브라우저 주소창의 권한 설정에서 카메라를 허용해 주세요.'
+      : '카메라를 켜지 못했습니다. ' + (e?.message || '');
+  }
+}
+
+const MODE_TIP = {
+  paper: '종이: 그림자 없이 위에서 수직으로, 글자가 화면을 가득 채우게 찍어 주세요.',
+  screen: '모니터: 정면보다 살짝 비스듬히, 한 뼘 정도 떨어져서 찍어 주세요. 화면 글자는 크게 확대해 두면 좋습니다.',
+};
+
+function setMode(m) {
+  state.mode = m;
+  document.querySelectorAll('.mode button').forEach((b) => {
+    const on = b.dataset.mode === m;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on);
+  });
+  $('#mode-tip').textContent = MODE_TIP[m];
+}
+
+// 연속 촬영: 누른 횟수만큼 순서대로 처리
+let queue = 0, busy = false;
+function shoot() {
+  queue++;
+  const f = $('#flash');
+  f.classList.add('go');
+  requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('go')));
+  navigator.vibrate?.(20);
+  if (!busy) drain();
+}
+async function drain() {
+  busy = true;
+  $('#btn-to-ocr').disabled = true;
+  while (queue > 0) {
+    queue--;
+    try {
+      const blob = await capture();
+      state.pages.push({ id: ++pageSeq, blob, url: URL.createObjectURL(blob), mode: state.mode, text: null });
+      renderThumbs();
+    } catch (e) {
+      toast(e.message || '촬영 실패');
+    }
+  }
+  busy = false;
+  renderThumbs();
+}
+
+function renderThumbs() {
+  const ul = $('#thumbs');
+  ul.replaceChildren();
+  state.pages.forEach((p, i) => {
+    const li = document.createElement('li');
+    const img = document.createElement('img');
+    img.src = p.url; img.alt = `${i + 1}쪽`;
+    const n = document.createElement('span');
+    n.className = 'n'; n.textContent = `${i + 1}${p.text !== null ? ' ✓' : ''}`;
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'del'; del.textContent = '×';
+    del.setAttribute('aria-label', `${i + 1}쪽 삭제`);
+    del.addEventListener('click', () => deletePage(p.id));
+    li.append(img, n, del);
+    ul.appendChild(li);
+  });
+  ul.scrollLeft = ul.scrollWidth;
+  const todo = state.pages.filter((p) => p.text === null).length;
+  $('#shot-count').textContent = state.pages.length;
+  $('#btn-to-ocr').disabled = state.pages.length === 0 || busy;
+  $('#btn-to-ocr').firstChild.textContent = todo && todo < state.pages.length ? '추가 인식 ' : '인식 ';
+}
+
+function deletePage(id) {
+  const i = state.pages.findIndex((p) => p.id === id);
+  if (i < 0) return;
+  URL.revokeObjectURL(state.pages[i].url);
+  state.pages.splice(i, 1);
+  state.edited = null;
+  renderThumbs();
+}
+
+// ---------- ② 인식 ----------
+async function runOcr() {
+  const todo = state.pages.filter((p) => p.text === null);
+  if (!todo.length) { goReview(); return; }
+  show('ocr');
+  const list = $('#ocr-list');
+  list.replaceChildren();
+  const bar = $('#ocr-bar');
+  const status = $('#ocr-status');
+  const items = todo.map((p) => {
+    const li = document.createElement('li');
+    li.textContent = `${state.pages.indexOf(p) + 1}쪽 — 대기`;
+    list.appendChild(li);
+    return li;
+  });
+
+  status.textContent = '글자 인식 엔진을 불러오는 중… (처음 한 번, 수 초)';
+  setProgressHandler((m) => {
+    if (m.status && m.status.includes('load')) bar.style.width = Math.round((m.progress || 0) * 100) + '%';
+  });
+  try {
+    await initOcr();
+  } catch (e) {
+    status.textContent = '인식 엔진을 불러오지 못했습니다: ' + (e?.message || e);
+    return;
+  }
+
+  for (let k = 0; k < todo.length; k++) {
+    const p = todo[k];
+    if (!state.pages.includes(p)) continue; // 그 사이 삭제됨
+    status.textContent = `인식 중 ${k + 1} / ${todo.length}`;
+    items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 인식 중…`;
+    const t0 = performance.now();
+    try {
+      p.text = await recognize(p.blob, p.mode, (m) => {
+        if (m.status === 'recognizing text') {
+          bar.style.width = Math.round(((k + (m.progress || 0)) / todo.length) * 100) + '%';
+        }
+      });
+      items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 완료 (${((performance.now() - t0) / 1000).toFixed(1)}초)`;
+    } catch (e) {
+      p.text = '';
+      items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 실패: ${e?.message || e}`;
+    }
+  }
+  bar.style.width = '100%';
+  state.edited = null;
+  goReview();
+}
+
+// ---------- ③ 검토 ----------
+function fullText() {
+  const pages = state.pages.filter((p) => p.text !== null);
+  if (pages.length === 1) return pages[0].text;
+  return pages.map((p) => `--- ${state.pages.indexOf(p) + 1}쪽 ---\n${p.text}`).join('\n\n');
+}
+
+function goReview() {
+  show('review');
+  renderReview();
+}
+
+function renderReview() {
+  const text = fullText();
+  const r = analyze(text, state.session);
+  state.result = r;
+  const box = $('#rv-text');
+  box.replaceChildren();
+
+  const editing = state.edited !== null;
+  $('#edited-note').classList.toggle('hidden', !editing);
+  if (editing) {
+    box.textContent = state.edited;
+  } else {
+    const frag = document.createDocumentFragment();
+    for (const g of r.segments) {
+      if (g.t === 'text') {
+        frag.appendChild(document.createTextNode(g.s));
+      } else {
+        const sp = document.createElement('span');
+        if (g.t === 'cand') {
+          sp.className = 'cand';
+          sp.textContent = g.orig;
+          sp.dataset.name = g.name;
+        } else {
+          sp.className = 'tag ' + (g.t === 'name' ? 'name' : 'pii');
+          sp.textContent = g.label;
+          if (g.t === 'name') sp.dataset.name = g.name;
+          else { sp.dataset.key = g.key; sp.dataset.kind = g.kind; sp.dataset.orig = g.orig; }
+        }
+        frag.appendChild(sp);
+      }
+    }
+    box.appendChild(frag);
+  }
+  if (!text.trim()) box.textContent = '인식된 글자가 없습니다. [+ 추가 촬영]으로 다시 찍어 주세요.';
+
+  const nc = r.candidates.length;
+  $('#cand-info').textContent = editing ? '' : (nc ? `이름 후보 ${nc}개` : '이름 후보 없음');
+  $('#btn-cand-all').classList.toggle('hidden', editing || !nc);
+  $('#btn-edit').textContent = '직접 수정';
+
+  // 치환표
+  const tb = $('#map-table tbody');
+  tb.replaceChildren();
+  for (const m of r.mapping) {
+    const tr = document.createElement('tr');
+    const a = document.createElement('td'); a.textContent = m.label;
+    const b = document.createElement('td'); b.textContent = m.orig;
+    const c = document.createElement('td'); c.className = 'src';
+    c.textContent = m.kind === 'name' ? ({ auto: '자동', tap: '확정', manual: '직접' }[m.source] || '') : KIND_NAME[m.kind];
+    tr.append(a, b, c);
+    tb.appendChild(tr);
+  }
+  $('#map-count').textContent = r.mapping.length ? `${r.mapping.length}건` : '없음';
+}
+
+function outputText() {
+  return state.edited !== null ? state.edited : toPlain(state.result.segments);
+}
+
+// 검토 화면 탭 처리
+function onReviewTap(e) {
+  if (state.edited !== null) return;
+  const el = e.target.closest('.cand, .tag');
+  if (!el) return;
+  if (window.getSelection()?.toString()) return;
+  if (el.classList.contains('cand')) {
+    const n = el.dataset.name;
+    pop(`"${n}" — 이름이 맞나요?\n맞으면 문서 전체의 "${n}"을(를) 같은 기호로 바꿉니다.`, [
+      { label: '아님', fn: () => { rejectCandidate(state.session, n); renderReview(); } },
+      { label: '이름 맞음', cls: 'primary', fn: () => { addName(state.session, n, 'tap'); renderReview(); } },
+    ]);
+  } else if (el.classList.contains('name')) {
+    const n = el.dataset.name;
+    pop(`${el.textContent} = "${n}"\n이름이 아니면 치환을 해제하세요.`, [
+      { label: '닫기' },
+      { label: '치환 해제', cls: 'danger', fn: () => { removeName(state.session, n); renderReview(); } },
+    ]);
+  } else {
+    const { key, kind, orig } = el.dataset;
+    pop(`${el.textContent} = ${orig}\n(${KIND_NAME[kind]})`, [
+      { label: '닫기' },
+      { label: '치환 해제', cls: 'danger', fn: () => { ignorePii(state.session, key); renderReview(); } },
+    ]);
+  }
+}
+
+// 글자 선택 → 이름 지정
+function onSelection() {
+  const pick = $('#btn-pick');
+  if (!$('#s-review').classList.contains('on') || state.edited !== null) { pick.classList.add('hidden'); return; }
+  const sel = window.getSelection();
+  const box = $('#rv-text');
+  if (!sel || sel.isCollapsed || !box.contains(sel.anchorNode) || !box.contains(sel.focusNode)) {
+    pick.classList.add('hidden'); return;
+  }
+  const t = sel.toString().trim();
+  if (t.length >= 2 && t.length <= 12 && !/[[\]\n]/.test(t)) {
+    state.pickText = t;
+    pick.textContent = `"${t}" 을(를) 이름으로 지정`;
+    pick.classList.remove('hidden');
+  } else {
+    pick.classList.add('hidden');
+  }
+}
+
+function pickName() {
+  const t = state.pickText;
+  if (!t) return;
+  addName(state.session, t, 'manual');
+  window.getSelection()?.removeAllRanges();
+  $('#btn-pick').classList.add('hidden');
+  state.pickText = '';
+  renderReview();
+  toast(`"${t}" → 이름으로 지정`);
+}
+
+// 직접 수정
+function toggleEdit() {
+  const ta = $('#rv-edit');
+  const editing = !ta.classList.contains('hidden');
+  if (!editing) {
+    ta.value = outputText();
+    ta.classList.remove('hidden');
+    $('#rv-text').classList.add('hidden');
+    $('#btn-edit').textContent = '수정 완료';
+    ['#btn-cand-all', '#btn-more'].forEach((s) => $(s).classList.add('hidden'));
+    $('#cand-info').textContent = '';
+    ta.focus();
+  } else {
+    state.edited = ta.value;
+    ta.classList.add('hidden');
+    $('#rv-text').classList.remove('hidden');
+    $('#btn-more').classList.remove('hidden');
+    renderReview();
+  }
+}
+
+function undoEdit() {
+  pop('직접 수정한 내용을 버리고 자동 치환 결과로 돌아갈까요?', [
+    { label: '취소' },
+    { label: '되돌리기', cls: 'danger', fn: () => { state.edited = null; renderReview(); } },
+  ]);
+}
+
+function closeEditorIfOpen() {
+  const ta = $('#rv-edit');
+  if (!ta.classList.contains('hidden')) toggleEdit();
+}
+
+// ---------- ④ 내보내기 ----------
+function confirmIfCandidates(next) {
+  closeEditorIfOpen();
+  const n = state.edited === null ? state.result.candidates.length : 0;
+  if (!n) { next(); return; }
+  pop(`노란 이름 후보 ${n}개가 아직 그대로 남아 있습니다.\n그대로 보낼까요?`, [
+    { label: '돌아가기' },
+    { label: '모두 이름 처리 후 보내기', fn: () => { candAll(); next(); } },
+    { label: '그대로 보내기', cls: 'primary', fn: next },
+  ]);
+}
+
+async function copyOut() {
+  const t = outputText();
+  try {
+    await navigator.clipboard.writeText(t);
+    toast('복사했습니다');
+  } catch {
+    // 예비 방법
+    const ta = document.createElement('textarea');
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('복사했습니다'); } catch { toast('복사 실패'); }
+    ta.remove();
+  }
+}
+
+async function shareOut() {
+  const t = outputText();
+  if (!navigator.share) { await copyOut(); toast('공유를 지원하지 않아 복사했습니다'); return; }
+  try {
+    await navigator.share({ text: t });
+  } catch (e) {
+    if (e?.name !== 'AbortError') { await copyOut(); toast('공유에 실패해 복사했습니다'); }
+  }
+}
+
+function candAll() {
+  for (const n of state.result.candidates) addName(state.session, n, 'tap');
+  renderReview();
+}
+
+// ---------- 전체 삭제 ----------
+function wipe() {
+  for (const p of state.pages) URL.revokeObjectURL(p.url);
+  state.pages.length = 0;
+  state.session = createSession();
+  state.edited = null;
+  state.result = null;
+  state.pickText = '';
+  $('#rv-text').replaceChildren();
+  $('#rv-edit').value = '';
+  $('#map-table tbody').replaceChildren();
+  $('#rv-edit').classList.add('hidden');
+  $('#rv-text').classList.remove('hidden');
+  renderThumbs();
+}
+
+function askWipe() {
+  pop('찍은 사진, 인식한 글자, 치환표를 모두 지웁니다.', [
+    { label: '취소' },
+    { label: '모두 삭제', cls: 'danger', fn: () => { wipe(); show('capture'); toast('모두 삭제했습니다'); } },
+  ]);
+}
+
+// ---------- 연결 ----------
+document.querySelectorAll('.mode button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+$('#btn-shutter').addEventListener('click', shoot);
+$('#btn-cam').addEventListener('click', openCamera);
+$('#btn-to-ocr').addEventListener('click', runOcr);
+$('#btn-more').addEventListener('click', () => { closeEditorIfOpen(); show('capture'); });
+$('#btn-edit').addEventListener('click', toggleEdit);
+$('#btn-edit-undo').addEventListener('click', undoEdit);
+$('#btn-cand-all').addEventListener('click', candAll);
+$('#btn-copy').addEventListener('click', () => confirmIfCandidates(copyOut));
+$('#btn-share').addEventListener('click', () => confirmIfCandidates(shareOut));
+$('#btn-wipe').addEventListener('click', askWipe);
+$('#rv-text').addEventListener('click', onReviewTap);
+$('#btn-pick').addEventListener('pointerdown', (e) => e.preventDefault());
+$('#btn-pick').addEventListener('click', pickName);
+document.addEventListener('selectionchange', onSelection);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePop(); });
+
+// 탭·앱 종료 시 메모리 비움
+window.addEventListener('pagehide', () => { wipe(); stopCamera(); });
+
+setMode('paper');
+renderThumbs();
+show('capture');
+// 인식 엔진은 미리 불러 둠(대기 시간 단축)
+setTimeout(() => initOcr().catch(() => {}), 500);
+
