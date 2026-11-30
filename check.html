@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; img-src data:; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Rule check</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="check.css">
+</head>
+<body>
+<h1>규칙 점검</h1>
+<p id="ver" class="ver"></p>
+<p id="summary" class="summary">점검 중…</p>
+<label class="only"><input type="checkbox" id="only-fail"> 실패만 보기</label>
+<table>
+  <thead><tr><th>결과</th><th>구분</th><th>예문 / 기대 결과 / 실제 결과</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<p class="foot">예문은 rules/tests.js 에 있습니다. 모든 예문은 가짜 데이터입니다.</p>
+<script type="module" src="js/check.js"></script>
+</body>
+</html>

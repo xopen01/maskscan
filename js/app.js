@@ -1,6 +1,10 @@
 import { startCamera, stopCamera, capture, cameraOn } from './camera.js';
 import { initOcr, recognize, setProgressHandler } from './ocr.js';
-import { createSession, analyze, toPlain, addName, removeName, rejectCandidate, ignorePii, KIND_NAME } from './mask.js';
+import {
+  createSession, analyze, toPlain, addName, removeName, rejectCandidate, ignorePii, KIND_NAME,
+  addOrg, removeOrg, rejectOrg, parseDictionary,
+} from './mask.js';
+import { RULES_VERSION, RULES_DATE } from '../rules/version.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -14,6 +18,17 @@ const state = {
   pickText: '',
 };
 let pageSeq = 0;
+
+// ---------- 내 단어장 (이 폰의 브라우저에만 보관) ----------
+const DICT_KEY = 'scan.dictionary';
+function loadDictText() { try { return localStorage.getItem(DICT_KEY) || ''; } catch { return ''; } }
+function saveDictText(t) { try { if (t.trim()) localStorage.setItem(DICT_KEY, t); else localStorage.removeItem(DICT_KEY); return true; } catch { return false; } }
+function newSession() {
+  const s = createSession();
+  s.dict = parseDictionary(loadDictText()).entries;
+  return s;
+}
+state.session = newSession();
 
 // ---------- 화면 전환 ----------
 function show(step) {
@@ -219,15 +234,17 @@ function renderReview() {
         frag.appendChild(document.createTextNode(g.s));
       } else {
         const sp = document.createElement('span');
-        if (g.t === 'cand') {
-          sp.className = 'cand';
+        sp.dataset.t = g.t;
+        if (g.t === 'cand' || g.t === 'ocand') {
+          sp.className = 'cand' + (g.t === 'ocand' ? ' org' : '');
           sp.textContent = g.orig;
           sp.dataset.name = g.name;
         } else {
-          sp.className = 'tag ' + (g.t === 'name' ? 'name' : 'pii');
+          sp.className = 'tag ' + ({ name: 'name', org: 'org', fixed: 'fixed' }[g.t] || 'pii');
           sp.textContent = g.label;
-          if (g.t === 'name') sp.dataset.name = g.name;
-          else { sp.dataset.key = g.key; sp.dataset.kind = g.kind; sp.dataset.orig = g.orig; }
+          sp.dataset.orig = g.orig;
+          if (g.t === 'name' || g.t === 'org') sp.dataset.name = g.name;
+          if (g.t === 'pii') { sp.dataset.key = g.key; sp.dataset.kind = g.kind; }
         }
         frag.appendChild(sp);
       }
@@ -236,9 +253,13 @@ function renderReview() {
   }
   if (!text.trim()) box.textContent = '인식된 글자가 없습니다. [+ 추가 촬영]으로 다시 찍어 주세요.';
 
-  const nc = r.candidates.length;
-  $('#cand-info').textContent = editing ? '' : (nc ? `이름 후보 ${nc}개` : '이름 후보 없음');
-  $('#btn-cand-all').classList.toggle('hidden', editing || !nc);
+  const nc = r.candidates.length, oc = r.orgCandidates.length;
+  const parts = [];
+  if (nc) parts.push(`이름 후보 ${nc}`);
+  if (oc) parts.push(`회사 후보 ${oc}`);
+  $('#cand-info').textContent = editing ? '' : (parts.length ? parts.join(' · ') : '후보 없음');
+  const nc2 = nc + oc;
+  $('#btn-cand-all').classList.toggle('hidden', editing || !nc2);
   $('#btn-edit').textContent = '직접 수정';
 
   // 치환표
@@ -249,7 +270,8 @@ function renderReview() {
     const a = document.createElement('td'); a.textContent = m.label;
     const b = document.createElement('td'); b.textContent = m.orig;
     const c = document.createElement('td'); c.className = 'src';
-    c.textContent = m.kind === 'name' ? ({ auto: '자동', tap: '확정', manual: '직접' }[m.source] || '') : KIND_NAME[m.kind];
+    c.textContent = m.source === 'dict' ? '단어장' : (m.kind === 'name' || m.kind === 'org')
+      ? `${KIND_NAME[m.kind]}·${{ auto: '자동', tap: '확정', manual: '직접' }[m.source] || ''}` : KIND_NAME[m.kind];
     tr.append(a, b, c);
     tb.appendChild(tr);
   }
@@ -266,18 +288,24 @@ function onReviewTap(e) {
   const el = e.target.closest('.cand, .tag');
   if (!el) return;
   if (window.getSelection()?.toString()) return;
-  if (el.classList.contains('cand')) {
-    const n = el.dataset.name;
+  const t = el.dataset.t, n = el.dataset.name;
+  if (t === 'cand') {
     pop(`"${n}" — 이름이 맞나요?\n맞으면 문서 전체의 "${n}"을(를) 같은 기호로 바꿉니다.`, [
       { label: '아님', fn: () => { rejectCandidate(state.session, n); renderReview(); } },
       { label: '이름 맞음', cls: 'primary', fn: () => { addName(state.session, n, 'tap'); renderReview(); } },
     ]);
-  } else if (el.classList.contains('name')) {
-    const n = el.dataset.name;
-    pop(`${el.textContent} = "${n}"\n이름이 아니면 치환을 해제하세요.`, [
-      { label: '닫기' },
-      { label: '치환 해제', cls: 'danger', fn: () => { removeName(state.session, n); renderReview(); } },
+  } else if (t === 'ocand') {
+    pop(`"${n}" — 회사 이름이 맞나요?\n맞으면 문서 전체의 "${n}"을(를) [회사] 기호로 바꿉니다.`, [
+      { label: '아님', fn: () => { rejectOrg(state.session, n); renderReview(); } },
+      { label: '회사 맞음', cls: 'primary', fn: () => { addOrg(state.session, n, 'tap'); renderReview(); } },
     ]);
+  } else if (t === 'name' || t === 'org') {
+    pop(`${el.textContent} = "${n}"\n잘못 바뀌었으면 치환을 해제하세요.`, [
+      { label: '닫기' },
+      { label: '치환 해제', cls: 'danger', fn: () => { (t === 'name' ? removeName : removeOrg)(state.session, n); renderReview(); } },
+    ]);
+  } else if (t === 'fixed') {
+    pop(`${el.textContent} = ${el.dataset.orig}\n(단어장으로 바뀐 글자입니다. 바꾸지 않으려면 단어장에서 지우세요.)`, [{ label: '닫기' }]);
   } else {
     const { key, kind, orig } = el.dataset;
     pop(`${el.textContent} = ${orig}\n(${KIND_NAME[kind]})`, [
@@ -353,11 +381,11 @@ function closeEditorIfOpen() {
 // ---------- ④ 내보내기 ----------
 function confirmIfCandidates(next) {
   closeEditorIfOpen();
-  const n = state.edited === null ? state.result.candidates.length : 0;
+  const n = state.edited === null ? state.result.candidates.length + state.result.orgCandidates.length : 0;
   if (!n) { next(); return; }
-  pop(`노란 이름 후보 ${n}개가 아직 그대로 남아 있습니다.\n그대로 보낼까요?`, [
+  pop(`노란 후보 ${n}개가 아직 그대로 남아 있습니다.\n그대로 보낼까요?`, [
     { label: '돌아가기' },
-    { label: '모두 이름 처리 후 보내기', fn: () => { candAll(); next(); } },
+    { label: '모두 치환 후 보내기', fn: () => { candAll(); next(); } },
     { label: '그대로 보내기', cls: 'primary', fn: next },
   ]);
 }
@@ -388,6 +416,7 @@ async function shareOut() {
 
 function candAll() {
   for (const n of state.result.candidates) addName(state.session, n, 'tap');
+  for (const n of state.result.orgCandidates) addOrg(state.session, n, 'tap');
   renderReview();
 }
 
@@ -395,7 +424,7 @@ function candAll() {
 function wipe() {
   for (const p of state.pages) URL.revokeObjectURL(p.url);
   state.pages.length = 0;
-  state.session = createSession();
+  state.session = newSession();
   state.edited = null;
   state.result = null;
   state.pickText = '';
@@ -408,9 +437,38 @@ function wipe() {
 }
 
 function askWipe() {
-  pop('찍은 사진, 인식한 글자, 치환표를 모두 지웁니다.', [
+  pop('찍은 사진, 인식한 글자, 치환표를 모두 지웁니다.\n(단어장은 그대로 남습니다)', [
     { label: '취소' },
     { label: '모두 삭제', cls: 'danger', fn: () => { wipe(); show('capture'); toast('모두 삭제했습니다'); } },
+  ]);
+}
+
+// ---------- 단어장 화면 ----------
+function openDict() {
+  hidePop();
+  $('#dict-text').value = loadDictText();
+  $('#dict-msg').textContent = '';
+  $('#dict').classList.remove('hidden');
+}
+function closeDict() { $('#dict').classList.add('hidden'); }
+function saveDict() {
+  const t = $('#dict-text').value;
+  const { entries, errors } = parseDictionary(t);
+  if (errors.length) { $('#dict-msg').textContent = errors.join('\n'); return; }
+  if (!saveDictText(t)) { $('#dict-msg').textContent = '이 브라우저에서는 저장할 수 없습니다(사생활 보호 모드 등).'; return; }
+  state.session.dict = entries;
+  closeDict();
+  toast(`단어장 저장: ${entries.length}개`);
+  if ($('#s-review').classList.contains('on') && state.edited === null) renderReview();
+}
+async function exportDict() {
+  const t = $('#dict-text').value;
+  try { await navigator.clipboard.writeText(t); toast('단어장을 복사했습니다'); } catch { toast('복사 실패'); }
+}
+function clearDict() {
+  pop('단어장을 이 폰에서 지웁니다.', [
+    { label: '취소' },
+    { label: '지우기', cls: 'danger', fn: () => { saveDictText(''); $('#dict-text').value = ''; state.session.dict = []; toast('단어장을 지웠습니다'); } },
   ]);
 }
 
@@ -426,6 +484,12 @@ $('#btn-cand-all').addEventListener('click', candAll);
 $('#btn-copy').addEventListener('click', () => confirmIfCandidates(copyOut));
 $('#btn-share').addEventListener('click', () => confirmIfCandidates(shareOut));
 $('#btn-wipe').addEventListener('click', askWipe);
+$('#btn-dict').addEventListener('click', openDict);
+$('#dict-save').addEventListener('click', saveDict);
+$('#dict-close').addEventListener('click', closeDict);
+$('#dict-export').addEventListener('click', exportDict);
+$('#dict-clear').addEventListener('click', clearDict);
+document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${RULES_VERSION} (${RULES_DATE})`; });
 $('#rv-text').addEventListener('click', onReviewTap);
 $('#btn-pick').addEventListener('pointerdown', (e) => e.preventDefault());
 $('#btn-pick').addEventListener('click', pickName);

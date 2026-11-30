@@ -1,0 +1,20 @@
+body { font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; margin: 0; padding: 14px; color: #111; background: #fafafa; font-size: 14px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.ver { color: #888; margin: 0 0 10px; font-size: 12px; }
+.summary { font-size: 18px; font-weight: 700; padding: 10px 12px; border-radius: 8px; background: #eee; }
+.summary.good { background: #e3f6e8; color: #1b5e20; }
+.summary.bad { background: #fde7e7; color: #b71c1c; }
+.only { display: block; margin: 8px 0; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { border-bottom: 1px solid #e5e5e5; padding: 7px 6px; text-align: left; vertical-align: top; }
+th { background: #f0f0f0; font-size: 13px; }
+td:first-child, td:nth-child(2) { white-space: nowrap; }
+tr.ok td:first-child { color: #2e7d32; font-weight: 700; }
+tr.ng { background: #fff5f5; }
+tr.ng td:first-child { color: #c62828; font-weight: 700; }
+td div { margin: 2px 0; word-break: break-all; }
+td b { color: #777; font-weight: 600; }
+.note { color: #888; font-size: 12px; }
+.got { color: #c62828; }
+body.only-fail tr.ok { display: none; }
+.foot { color: #999; font-size: 12px; margin-top: 12px; }
