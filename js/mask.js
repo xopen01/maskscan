@@ -280,7 +280,29 @@ function occurrences(text, name, loose) {
 }
 
 // ---------- 회사 ----------
-function detectOrgs(text, taken) {
+// 줄바꿈으로 갈라진 단어 이어 붙이기(회사명 판단용) — 원래 위치 대응표도 함께
+function joinBrokenLines(text) {
+  let out = '';
+  const map = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\n' && isWordCh(text[i - 1]) && isWordCh(text[i + 1])) continue;
+    map.push(i); out += text[i];
+  }
+  return { out, map };
+}
+
+// 회사명 위치: 글자 사이에 줄바꿈이 끼어 있어도 찾음
+function orgOccurrences(text, name) {
+  const re = new RegExp([...name].map(esc).join('\n?'), 'g');
+  const res = [];
+  let m;
+  while ((m = re.exec(text))) res.push({ start: m.index, end: m.index + m[0].length });
+  return res;
+}
+
+function detectOrgs(origText, origTaken) {
+  const { out: text, map } = joinBrokenLines(origText);
+  const taken = (a, b) => origTaken(map[a], map[b - 1] + 1);
   const found = [];
   const push = (name, pos) => {
     name = stripJosa(name);
@@ -354,7 +376,7 @@ export function analyze(text, session) {
     ...[...session.orgs.keys()].map((n) => ({ n, t: 'org', loose: true })),
   ].sort((a, b) => b.n.length - a.n.length);
   for (const { n, t, loose } of marks) {
-    for (const o of occurrences(text, n, loose)) {
+    for (const o of (t === 'org' ? orgOccurrences(text, n) : occurrences(text, n, loose))) {
       if (t === 'org' && (isWordCh(text[o.start - 1]) && !/[)㈜]/.test(text[o.start - 1]))) continue;
       if (taken(o.start, o.end)) continue;
       spans.push({ ...o, t, name: n });
@@ -365,7 +387,7 @@ export function analyze(text, session) {
   const weakNames = [...new Set(weak.map((w) => w.name))].filter((n) => !session.names.has(n) && !session.rejected.has(n)).sort(byLenDesc);
   for (const n of weakNames) for (const o of occurrences(text, n, false)) if (!taken(o.start, o.end)) spans.push({ ...o, t: 'cand', name: n });
   const orgCands = [...new Set(orgFound.map((o) => o.name))].filter((n) => !session.orgs.has(n) && !session.orgRejected.has(n)).sort(byLenDesc);
-  for (const n of orgCands) for (const o of occurrences(text, n, true)) {
+  for (const n of orgCands) for (const o of orgOccurrences(text, n)) {
     if (isWordCh(text[o.start - 1]) && !/[)㈜]/.test(text[o.start - 1])) continue;
     if (!taken(o.start, o.end)) spans.push({ ...o, t: 'ocand', name: n });
   }
