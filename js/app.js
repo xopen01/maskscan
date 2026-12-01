@@ -1,5 +1,6 @@
 import { startCamera, stopCamera, capture, cameraOn } from './camera.js';
-import { initOcr, recognize, setProgressHandler, linesToText } from './ocr.js';
+import { setProgressHandler, linesToText } from './ocr.js';
+import { initEngine, recognizeAny, engineName, isAi } from './engine.js';
 import {
   createSession, analyze, toPlain, addName, removeName, rejectCandidate, ignorePii, KIND_NAME,
   addOrg, removeOrg, rejectOrg, parseDictionary,
@@ -170,12 +171,12 @@ async function runOcr() {
     return li;
   });
 
-  status.textContent = '글자 인식 엔진을 불러오는 중… (처음 한 번, 수 초)';
+  status.textContent = isAi() ? 'AI 인식 엔진을 불러오는 중… (처음 한 번, 약 30MB)' : '글자 인식 엔진을 불러오는 중… (처음 한 번, 수 초)';
   setProgressHandler((m) => {
     if (m.status && m.status.includes('load')) bar.style.width = Math.round((m.progress || 0) * 100) + '%';
   });
   try {
-    await initOcr();
+    await initEngine();
   } catch (e) {
     status.textContent = '인식 엔진을 불러오지 못했습니다: ' + (e?.message || e);
     return;
@@ -184,11 +185,11 @@ async function runOcr() {
   for (let k = 0; k < todo.length; k++) {
     const p = todo[k];
     if (!state.pages.includes(p)) continue; // 그 사이 삭제됨
-    status.textContent = `인식 중 ${k + 1} / ${todo.length}`;
+    status.textContent = `${engineName()} 중 ${k + 1} / ${todo.length}`;
     items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 인식 중…`;
     const t0 = performance.now();
     try {
-      const res = await recognize(p.blob, p.mode, (m) => {
+      const res = await recognizeAny(p.blob, p.mode, (m) => {
         if (m.status === 'recognizing text') {
           bar.style.width = Math.round(((k + (m.progress || 0)) / todo.length) * 100) + '%';
         }
@@ -510,7 +511,7 @@ $('#dict-save').addEventListener('click', saveDict);
 $('#dict-close').addEventListener('click', closeDict);
 $('#dict-export').addEventListener('click', exportDict);
 $('#dict-clear').addEventListener('click', clearDict);
-document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${RULES_VERSION} (${RULES_DATE})`; });
+document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${RULES_VERSION} (${RULES_DATE}) · ${engineName()}`; });
 $('#rv-text').addEventListener('click', onReviewTap);
 $('#btn-pick').addEventListener('pointerdown', (e) => e.preventDefault());
 $('#btn-pick').addEventListener('click', pickName);
@@ -524,5 +525,5 @@ setMode('paper');
 renderThumbs();
 show('capture');
 // 인식 엔진은 미리 불러 둠(대기 시간 단축)
-setTimeout(() => initOcr().catch(() => {}), 500);
+setTimeout(() => initEngine().catch(() => {}), 500);
 
