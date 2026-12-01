@@ -1,4 +1,4 @@
-import { startCamera, stopCamera, capture, cameraOn } from './camera.js';
+import { startCamera, stopCamera, capture, cameraOn, setMeterListener } from './camera.js';
 import { setProgressHandler, linesToText } from './ocr.js';
 import { initEngine, recognizeAny, engineName, isAi } from './engine.js';
 import {
@@ -114,16 +114,27 @@ async function drain() {
   while (queue > 0) {
     queue--;
     try {
-      const blob = await capture();
-      state.pages.push({ id: ++pageSeq, blob, url: URL.createObjectURL(blob), mode: state.mode, lines: null });
+      $('#viewer-hint').textContent = '초점 맞추는 중… 움직이지 마세요';
+      const { blob, blurry } = await capture();
+      state.pages.push({ id: ++pageSeq, blob, url: URL.createObjectURL(blob), mode: state.mode, lines: null, blurry });
+      if (blurry) toast('흐리게 찍혔을 수 있어요. 썸네일을 확인해 주세요');
       renderThumbs();
     } catch (e) {
       toast(e.message || '촬영 실패');
     }
   }
   busy = false;
+  $('#viewer-hint').textContent = '';
   renderThumbs();
 }
+
+// 미리보기 테두리: 선명하면 초록, 흐리거나 흔들리면 노랑
+setMeterListener((m) => {
+  const f = $('.frame');
+  f.classList.toggle('good', m.ok);
+  f.classList.toggle('bad', !m.ok);
+  if (!busy) $('#viewer-hint').textContent = m.ok ? '' : (!m.steady ? '흔들림' : '초점 확인 중');
+});
 
 function renderThumbs() {
   const ul = $('#thumbs');
@@ -134,6 +145,7 @@ function renderThumbs() {
     img.src = p.url; img.alt = `${i + 1}쪽`;
     const n = document.createElement('span');
     n.className = 'n'; n.textContent = `${i + 1}${p.lines ? ' ✓' : ''}`;
+    if (p.blurry) { const bz = document.createElement('span'); bz.className = 'blur'; bz.textContent = '흐림'; li.appendChild(bz); }
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'del'; del.textContent = '×';
     del.setAttribute('aria-label', `${i + 1}쪽 삭제`);

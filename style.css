@@ -106,3 +106,10 @@ button { font: inherit; }
 .dict-btns { display: flex; gap: 8px; justify-content: flex-end; padding-top: 8px; padding-bottom: env(safe-area-inset-bottom); }
 .dict-btns .btn:not(.primary) { background: #f1f1f1; color: #111; border-color: #ddd; }
 .dict-ver { text-align: right; margin: 4px 0 0; }
+
+/* 추가: 초점·선명도 표시 */
+.frame { transition: border-color .2s; }
+.frame.good { border: 3px solid rgba(76, 217, 100, .9); }
+.frame.bad { border: 3px dashed rgba(245, 213, 71, .9); }
+.viewer-hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.thumbs .blur { position: absolute; left: 3px; bottom: 2px; font-size: 11px; background: #e53935; color: #fff; padding: 0 4px; border-radius: 3px; }
