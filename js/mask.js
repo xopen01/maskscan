@@ -23,6 +23,7 @@ const STOP = new Set(words(NR.NOT_NAMES));
 const NAMEY = new Set(words(NR.NAME_LIKE_PREFIX));
 const BAD_TAIL = new Set(words(NR.BAD_LAST_CHAR));
 const OPT = NR.NAME_OPTIONS;
+const TITLE_BEFORE_RE = new RegExp(`(?:${words(NR.TITLE_BEFORE_ENDINGS).join('|')})$`);
 
 const INDUSTRY = words(OR.INDUSTRY_SUFFIX).sort(byLenDesc);
 const NOT_ORGS = new Set(words(OR.NOT_ORGS));
@@ -225,9 +226,22 @@ function detectNames(text, piiSpans, taken) {
           const rest = cand.slice(k);
           if (startsWithAny(rest, TITLES) || JOSA.includes(rest)) { cand = cand.slice(0, k); break; }
         }
-        if (plausibleName(cand)) auto.push({ name: cand, pos: next.start });
+        if (plausibleName(cand) && (strong || cand.length >= 3)) auto.push({ name: cand, pos: next.start });   // 약한 항목명 뒤는 3글자 이상만
       }
       continue;
+    }
+
+    // (1-2) 직급이 이름 앞에 오는 경우: "대표이사 홍길동", "B부문장 홍길동"
+    {
+      const nx = runs[r + 1];
+      if (nx && /^[ \t]{1,3}$/.test(text.slice(run.end, nx.start)) && s.length <= 6 && (TITLES.includes(s) || TITLE_BEFORE_RE.test(s))) {
+        let cand = nx.s;
+        for (let k = Math.min(4, cand.length - 1); k >= 3; k--) {
+          const rest = cand.slice(k);
+          if (JOSA.includes(rest) || startsWithAny(rest, TITLES)) { cand = cand.slice(0, k); break; }
+        }
+        if (cand.length >= 3 && plausibleName(cand)) auto.push({ name: cand, pos: nx.start });
+      }
     }
 
     // (2) 직급·호칭이 붙은 이름: "홍길동과장", "홍길동님"
@@ -398,7 +412,8 @@ export function analyze(text, session) {
       const n = stripJosa(e.name);
       if (!/^[가-힣]{2,4}$/.test(n) || STOP.has(n) || TITLES.includes(n) || session.rejected.has(n)) continue;
       const alsoRule = weak.some((w) => w.name === n);   // 규칙도 이름 후보로 봄(조사 붙은 이름 등)
-      if ((e.conf >= NO.personAutoConf || (alsoRule && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
+      const strongAi = e.conf >= NO.personAutoConf && n.length >= 3;   // 두 글자는 일반 단어와 헷갈려 AI 단독 자동 치환 안 함
+      if ((strongAi || (alsoRule && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
       else if (e.conf >= NO.personCandConf) weak.push({ name: n, pos: e.pos || 0 });
     }
   }
