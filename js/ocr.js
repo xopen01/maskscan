@@ -205,12 +205,47 @@ export async function recognize(blob, mode, onProgress) {
   }
 }
 
+// 종이에서 줄이 바뀐 자리를 문단 단위로 이어 붙임
+//  - 문장 끝(. ? ! :), 다음 줄이 번호·기호·"항목:"으로 시작, 짧은 줄(제목·머리글) 뒤에서는 줄을 유지
+//  - 한글끼리는 붙여 쓰고(한글 문서는 글자 단위로 줄이 바뀜), 영문·숫자·문장부호 사이는 띄어 씀
+const LIST_START = /^(\d{1,2}[.)]\s|[가-하][.)]\s?|\(\d{1,2}\)|\([가-하]\)|[①-⑳]|[-•·※□■○●▶◆▷☞]|---\s)/;
+const LABEL_START = /^[가-힣A-Za-z0-9 ]{1,10}\s?:/;
+const SENT_END = /[.?!:;。」』”"]$|[다음함됨임요]\.?$/;
+
+function shouldBreak(cur, next, typical) {
+  if (O.reflow === false) return true;
+  if (/[.?!:;。]$/.test(cur)) return true;                 // 문장부호로 끝남
+  if (LIST_START.test(next) || LABEL_START.test(next)) return true;   // 다음 줄이 새 항목
+  if (cur.length < typical * O.reflowShortLine) return SENT_END.test(cur) || LABEL_START.test(cur);   // 짧은 줄: 문장 끝·항목이면 유지
+  return false;
+}
+
+// 다음 줄이 조사로 시작하면 앞 단어에 붙임: "외부인 / 에게 유출" → "외부인에게 유출"
+const JOSA_START = /^(을|를|에|에게|에서|에는|에도|으로|으며|은|는|의|와|과|가|이|도|로)(?=[\s,.)]|$)/;
+const SPACE_AFTER = new RegExp(`(${O.reflowSpaceAfter.trim().split(/\s+/).join('|')})$`);
+
+function joinPair(a, b) {
+  const x = a[a.length - 1], y = b[0];
+  if (!/[가-힣]/.test(x) || !/[가-힣]/.test(y)) return a + ' ' + b;    // 영문·숫자·문장부호 사이는 띄움
+  if (JOSA_START.test(b)) return a + b;
+  const lastWord = a.slice(a.lastIndexOf(' ') + 1);
+  // 앞 줄 끝이 "~으로/~에서/~하며/~을"처럼 낱말이 끝나는 모양이면 띄움, 아니면 낱말 중간으로 보고 붙임
+  if (lastWord.length >= 2 && SPACE_AFTER.test(lastWord)) return a + ' ' + b;
+  return a + b;
+}
+
 export function linesToText(lines) {
+  const kept = lines.filter((l) => l.keep);
+  const lens = kept.map((l) => l.text.length).sort((a, b) => a - b);
+  const typical = lens.length ? lens[Math.floor(lens.length * 0.75)] : 0;   // 보통 줄 길이(긴 쪽 기준)
   let s = '';
-  for (const l of lines) {
-    if (!l.keep) continue;
-    if (s) s += l.para ? '\n\n' : '\n';
-    s += l.text;
+  let prev = null;
+  for (const l of kept) {
+    if (prev === null) s = l.text;
+    else if (l.para) s += '\n\n' + l.text;
+    else if (shouldBreak(prev, l.text, typical)) s += '\n' + l.text;
+    else s = joinPair(s, l.text);
+    prev = l.text;
   }
   return s;
 }
