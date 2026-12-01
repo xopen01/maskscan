@@ -23,6 +23,8 @@ const STOP = new Set(words(NR.NOT_NAMES));
 const NAMEY = new Set(words(NR.NAME_LIKE_PREFIX));
 const BAD_TAIL = new Set(words(NR.BAD_LAST_CHAR));
 const OPT = NR.NAME_OPTIONS;
+const CLOSING_RE = new RegExp(`(\\()?\\s?([가-힣]{2,4})\\s?(\\))?\\s?(?:${words(NR.CLOSINGS).join('|')})(?![가-힣])`, 'g');
+const SEAL_RE = new RegExp(`([가-힣]{2,4})\\s?(?:${words(NR.SEAL_MARKS).map(esc).join('|')})`, 'g');
 const TITLE_BEFORE_RE = new RegExp(`(?:${words(NR.TITLE_BEFORE_ENDINGS).join('|')})$`);
 
 const INDUSTRY = words(OR.INDUSTRY_SUFFIX).sort(byLenDesc);
@@ -220,6 +222,22 @@ function detectNames(text, piiSpans, taken) {
     let le = text.indexOf('\n', pos); if (le < 0) le = text.length;
     return piiSpans.some((s) => s.start < le && s.end > ls);
   };
+
+  // (0) 서명: (홍길동)드림 / 홍길동 올림 / 홍길동 (인)
+  let cm;
+  CLOSING_RE.lastIndex = 0;
+  while ((cm = CLOSING_RE.exec(text))) {
+    const n = cm[2], pos = cm.index + cm[0].indexOf(n);
+    const paren = !!(cm[1] && cm[3]);
+    if (isHangul(text[pos - 1]) || taken(pos, pos + n.length)) continue;
+    if ((paren || n.length >= 3) && plausibleName(n)) auto.push({ name: n, pos });
+  }
+  SEAL_RE.lastIndex = 0;
+  while ((cm = SEAL_RE.exec(text))) {
+    const n = cm[1], pos = cm.index;
+    if (isHangul(text[pos - 1]) || taken(pos, pos + n.length)) continue;
+    if (plausibleName(n)) auto.push({ name: n, pos });
+  }
 
   for (let r = 0; r < runs.length; r++) {
     const run = runs[r];
