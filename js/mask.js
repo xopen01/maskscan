@@ -29,7 +29,23 @@ const INDUSTRY = words(OR.INDUSTRY_SUFFIX).sort(byLenDesc);
 const NOT_ORGS = new Set(words(OR.NOT_ORGS));
 const DEPT_UNITS = words(OR.DEPT_UNITS).sort(byLenDesc);
 const KEEP_ORGS = new Set(words(KEEP_ORGS_TXT));
-const ENG_ORG_RE = new RegExp(`\\b((?:[A-Z][A-Za-z&.'-]*\\s){1,3}(?:${words(OR.ENGLISH_SUFFIX).join('|')})\\b\\.?(?:,?\\s?Ltd\\.?)?)`, 'g');
+const ENG_SUFFIX = words(OR.ENGLISH_SUFFIX);
+// 대문자로 시작하는 영문 낱말 2~4개 묶음
+const ENG_PHRASE_RE = /\b(?:[A-Z][A-Za-z&.'-]*\s){1,3}[A-Z][A-Za-z.]*(?:,?\s?Ltd\.?)?/g;
+// 한 글자 다른지(OCR 오타 허용: Partmers ≈ Partners)
+function nearWord(a, b) {
+  a = a.toLowerCase(); b = b.toLowerCase();
+  if (a === b) return true;
+  if (b.length < 6 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length > b.length) i++; else if (a.length < b.length) j++; else { i++; j++; }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+const ORG_LABELS = words(OR.ORG_LABELS).sort(byLenDesc);
 const CORP_RE_SRC = `(?:\\(\\s?(?:${words(OR.CORP_MARKS_BRACKET).join('|')})\\s?\\)|[${words(OR.CORP_MARKS_SINGLE).join('')}]|(?:${words(OR.CORP_MARKS_WORD).join('|')}))`;
 const ORG_TOKEN = '[가-힣A-Za-z0-9&·]{2,20}';
 const W = '[가-힣A-Za-z0-9&·]';
@@ -345,13 +361,28 @@ function detectOrgs(origText, origTaken) {
   const spcRe = /([가-힣A-Za-z]{2,}제[일이삼사오육칠팔구십\d]{1,3}차)/g;
   let sm;
   while ((sm = spcRe.exec(text))) if (!taken(sm.index, sm.index + sm[1].length)) push(sm[1], sm.index);
-  // 영문 회사명: Absolute Partners, Hanbit Capital
-  ENG_ORG_RE.lastIndex = 0;
+  // 영문 회사명: Absolute Partners, Hanbit Capital (꼬리 낱말은 한 글자 오타 허용)
+  ENG_PHRASE_RE.lastIndex = 0;
   let em;
-  while ((em = ENG_ORG_RE.exec(text))) {
-    const name = em[1].replace(/[.,\s]+$/, '');
+  while ((em = ENG_PHRASE_RE.exec(text))) {
+    const name = em[0].replace(/[.,\s]+$/, '');
     if (/^(The|A|An|This|That|Our|Your|Its|Their|Each|Every|Any|All)\s/.test(name)) continue;
-    if (!taken(em.index, em.index + em[1].length)) found.push({ name, pos: em.index });
+    const ws = name.replace(/,?\s?Ltd\.?$/, '').split(/\s+/);
+    const last = ws[ws.length - 1].replace(/\.$/, '');
+    if (!ENG_SUFFIX.some((sf) => nearWord(last, sf))) continue;
+    if (!taken(em.index, em.index + em[0].length)) found.push({ name, pos: em.index });
+  }
+  // 회사를 가리키는 항목명 바로 뒤: 매수법인(○○), 회사명: ○○, 거래처 ○○
+  for (const lab of ORG_LABELS) {
+    // 항목명 뒤에 콜론이나 괄호가 있어야 함(일반 문장 오탐 방지)
+    const lr = new RegExp(`${esc(lab)}\\s?[:：(（]\\s?(?:([A-Za-z][A-Za-z0-9&.' -]{1,40}?)(?=\\s?[)）,/\\n]|$)|([가-힣A-Za-z0-9&·]{2,20}))`, 'g');
+    let lm;
+    while ((lm = lr.exec(text))) {
+      const raw = (lm[1] || lm[2]).trim();
+      const name = lm[1] ? raw : stripJosa(raw);
+      const pos = lm.index + lm[0].indexOf(raw);
+      if (name.length >= 2 && !NOT_ORGS.has(name) && !STOP.has(name) && !taken(pos, pos + name.length)) found.push({ name, pos });
+    }
   }
   // 업종 꼬리: ○○증권, ○○자산운용
   const re = /[가-힣A-Za-z0-9&·]+/g;

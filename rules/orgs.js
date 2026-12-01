@@ -23,6 +23,10 @@ export const INDUSTRY_SUFFIX = `
 //   예) Absolute Partners, Hanbit Capital, ABC Co., Ltd.
 export const ENGLISH_SUFFIX = `Partners Capital Holdings Securities Investments Investment Bank Advisors Ventures Group Management Asset Inc Corp Corporation Ltd LLC LP Co`;
 
+// 회사를 가리키는 항목명: 바로 뒤(괄호·콜론 포함)에 오는 이름을 회사 후보로
+//   예) 매수법인(○○), 회사명: ○○, 거래처 ○○
+export const ORG_LABELS = `매수법인 매도법인 발행법인 법인명 회사명 상호 업체명 거래처 발행사 발행회사 운용사 수탁사 판매사 시행사 시공사 차주 매수인 매도인 상대방`;
+
 // 위 꼬리로 끝나지만 회사 이름이 아닌 일반 단어 (오탐되면 여기에 추가)
 export const NOT_ORGS = `
 증권 은행 보험 생명 유가증권 시중은행 거래은행 주거래은행 인터넷은행 중앙은행 지방은행 외국은행 국내은행
