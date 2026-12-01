@@ -1,5 +1,5 @@
 import { startCamera, stopCamera, capture, cameraOn } from './camera.js';
-import { initOcr, recognize, setProgressHandler } from './ocr.js';
+import { initOcr, recognize, setProgressHandler, linesToText } from './ocr.js';
 import {
   createSession, analyze, toPlain, addName, removeName, rejectCandidate, ignorePii, KIND_NAME,
   addOrg, removeOrg, rejectOrg, parseDictionary,
@@ -11,7 +11,7 @@ const $ = (s) => document.querySelector(s);
 // ---------- 상태(메모리에만 보관) ----------
 const state = {
   mode: 'paper',
-  pages: [],          // { id, blob, url, mode, text }
+  pages: [],          // { id, blob, url, mode, lines }
   session: createSession(),
   edited: null,       // 직접 수정한 최종 텍스트
   result: null,
@@ -112,7 +112,7 @@ async function drain() {
     queue--;
     try {
       const blob = await capture();
-      state.pages.push({ id: ++pageSeq, blob, url: URL.createObjectURL(blob), mode: state.mode, text: null });
+      state.pages.push({ id: ++pageSeq, blob, url: URL.createObjectURL(blob), mode: state.mode, lines: null });
       renderThumbs();
     } catch (e) {
       toast(e.message || '촬영 실패');
@@ -130,7 +130,7 @@ function renderThumbs() {
     const img = document.createElement('img');
     img.src = p.url; img.alt = `${i + 1}쪽`;
     const n = document.createElement('span');
-    n.className = 'n'; n.textContent = `${i + 1}${p.text !== null ? ' ✓' : ''}`;
+    n.className = 'n'; n.textContent = `${i + 1}${p.lines ? ' ✓' : ''}`;
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'del'; del.textContent = '×';
     del.setAttribute('aria-label', `${i + 1}쪽 삭제`);
@@ -139,7 +139,7 @@ function renderThumbs() {
     ul.appendChild(li);
   });
   ul.scrollLeft = ul.scrollWidth;
-  const todo = state.pages.filter((p) => p.text === null).length;
+  const todo = state.pages.filter((p) => !p.lines).length;
   $('#shot-count').textContent = state.pages.length;
   $('#btn-to-ocr').disabled = state.pages.length === 0 || busy;
   $('#btn-to-ocr').firstChild.textContent = todo && todo < state.pages.length ? '추가 인식 ' : '인식 ';
@@ -156,7 +156,7 @@ function deletePage(id) {
 
 // ---------- ② 인식 ----------
 async function runOcr() {
-  const todo = state.pages.filter((p) => p.text === null);
+  const todo = state.pages.filter((p) => !p.lines);
   if (!todo.length) { goReview(); return; }
   show('ocr');
   const list = $('#ocr-list');
@@ -188,14 +188,16 @@ async function runOcr() {
     items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 인식 중…`;
     const t0 = performance.now();
     try {
-      p.text = await recognize(p.blob, p.mode, (m) => {
+      const res = await recognize(p.blob, p.mode, (m) => {
         if (m.status === 'recognizing text') {
           bar.style.width = Math.round(((k + (m.progress || 0)) / todo.length) * 100) + '%';
         }
       });
-      items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 완료 (${((performance.now() - t0) / 1000).toFixed(1)}초)`;
+      p.lines = res.lines;
+      const rm = res.lines.filter((l) => !l.keep).length;
+      items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 완료 (${((performance.now() - t0) / 1000).toFixed(1)}초${rm ? `, 잡음 ${rm}줄 제거` : ''})`;
     } catch (e) {
-      p.text = '';
+      p.lines = [];
       items[k].textContent = `${state.pages.indexOf(p) + 1}쪽 — 실패: ${e?.message || e}`;
     }
   }
@@ -206,9 +208,9 @@ async function runOcr() {
 
 // ---------- ③ 검토 ----------
 function fullText() {
-  const pages = state.pages.filter((p) => p.text !== null);
-  if (pages.length === 1) return pages[0].text;
-  return pages.map((p) => `--- ${state.pages.indexOf(p) + 1}쪽 ---\n${p.text}`).join('\n\n');
+  const pages = state.pages.filter((p) => p.lines);
+  if (pages.length === 1) return linesToText(pages[0].lines);
+  return pages.map((p) => `--- ${state.pages.indexOf(p) + 1}쪽 ---\n${linesToText(p.lines)}`).join('\n\n');
 }
 
 function goReview() {
@@ -260,6 +262,9 @@ function renderReview() {
   $('#cand-info').textContent = editing ? '' : (parts.length ? parts.join(' · ') : '후보 없음');
   const nc2 = nc + oc;
   $('#btn-cand-all').classList.toggle('hidden', editing || !nc2);
+  const removed = removedLines();
+  $('#btn-removed').textContent = `제거된 줄 ${removed.length}`;
+  $('#btn-removed').classList.toggle('hidden', editing || !removed.length);
   $('#btn-edit').textContent = '직접 수정';
 
   // 치환표
@@ -345,6 +350,21 @@ function pickName() {
   toast(`"${t}" → 이름으로 지정`);
 }
 
+// 잡음으로 제거된 줄
+function removedLines() {
+  const out = [];
+  state.pages.forEach((p, i) => (p.lines || []).forEach((l) => { if (!l.keep) out.push({ page: i + 1, l }); }));
+  return out;
+}
+function showRemoved() {
+  const r = removedLines();
+  const list = r.slice(0, 30).map((x) => `(${x.page}쪽, 확신도 ${x.l.conf}) ${x.l.text}`).join('\n');
+  pop(`글자가 아닌 부분(테두리·쪽번호·손글씨 등)으로 보고 뺀 줄입니다.\n\n${list}${r.length > 30 ? `\n… 외 ${r.length - 30}줄` : ''}`, [
+    { label: '닫기' },
+    { label: '모두 되살리기', fn: () => { r.forEach((x) => { x.l.keep = true; }); renderReview(); toast(`${r.length}줄을 되살렸습니다`); } },
+  ]);
+}
+
 // 직접 수정
 function toggleEdit() {
   const ta = $('#rv-edit');
@@ -354,7 +374,7 @@ function toggleEdit() {
     ta.classList.remove('hidden');
     $('#rv-text').classList.add('hidden');
     $('#btn-edit').textContent = '수정 완료';
-    ['#btn-cand-all', '#btn-more'].forEach((s) => $(s).classList.add('hidden'));
+    ['#btn-cand-all', '#btn-more', '#btn-removed'].forEach((s) => $(s).classList.add('hidden'));
     $('#cand-info').textContent = '';
     ta.focus();
   } else {
@@ -481,6 +501,7 @@ $('#btn-more').addEventListener('click', () => { closeEditorIfOpen(); show('capt
 $('#btn-edit').addEventListener('click', toggleEdit);
 $('#btn-edit-undo').addEventListener('click', undoEdit);
 $('#btn-cand-all').addEventListener('click', candAll);
+$('#btn-removed').addEventListener('click', showRemoved);
 $('#btn-copy').addEventListener('click', () => confirmIfCandidates(copyOut));
 $('#btn-share').addEventListener('click', () => confirmIfCandidates(shareOut));
 $('#btn-wipe').addEventListener('click', askWipe);

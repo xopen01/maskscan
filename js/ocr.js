@@ -1,57 +1,72 @@
-// 글자 인식: 이미지 보정 + Tesseract(한글). 모든 파일은 같은 사이트에서만 불러옴.
+// 글자 인식: 이미지 보정 + Tesseract(한글, 영문은 2단계로 보완).
+// 모든 파일은 같은 사이트에서만 불러오며, 결과는 메모리에만 둡니다.
+
+import { OCR_OPTIONS as O } from '../rules/ocr.js';
 
 const abs = (p) => new URL(p, document.baseURI).href;
-const MAX_SIDE = 2800;
+const HANGUL = /[가-힣]/;
 
-let workerPromise = null;
+let korPromise = null;
+let engPromise = null;
 let progressCb = null;
 
+function makeWorker(lang, withLogger = true) {
+  return window.Tesseract.createWorker(lang, 1, {
+    workerPath: abs('lib/worker.min.js'),
+    corePath: abs('lib/core'),
+    langPath: abs('lang'),
+    gzip: true,
+    cacheMethod: 'none',          // 브라우저 저장소에 모델을 남기지 않음
+    logger: withLogger ? (m) => progressCb && progressCb(m) : () => {},
+    errorHandler: (e) => console.error(e),
+  });
+}
+
 export function initOcr() {
-  if (workerPromise) return workerPromise;
-  workerPromise = (async () => {
-    const w = await window.Tesseract.createWorker('kor', 1, {
-      workerPath: abs('lib/worker.min.js'),
-      corePath: abs('lib/core'),
-      langPath: abs('lang'),
-      gzip: true,
-      cacheMethod: 'none',          // 브라우저 저장소에 모델을 남기지 않음
-      logger: (m) => progressCb && progressCb(m),
-      errorHandler: (e) => console.error(e),
-    });
+  if (korPromise) return korPromise;
+  korPromise = (async () => {
+    const w = await makeWorker('kor');
     await w.setParameters({ preserve_interword_spaces: '1' });
     return w;
   })();
-  workerPromise.catch(() => { workerPromise = null; });
-  return workerPromise;
+  korPromise.catch(() => { korPromise = null; });
+  return korPromise;
+}
+
+function initEng() {
+  if (engPromise) return engPromise;
+  engPromise = (async () => {
+    const w = await makeWorker('eng', false);
+    return w;
+  })();
+  engPromise.catch(() => { engPromise = null; });
+  return engPromise;
 }
 
 // ---------- 이미지 보정 ----------
-function boxBlur(src, w, h, r) {
-  // 적분영상으로 평균 필터
-  const I = new Float64Array((w + 1) * (h + 1));
-  for (let y = 0; y < h; y++) {
-    let row = 0;
-    for (let x = 0; x < w; x++) {
-      row += src[y * w + x];
-      I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + row;
-    }
-  }
+function boxBlur3(src, w, h) {
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
-    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
     for (let x = 0; x < w; x++) {
-      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
-      const s = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
-      out[y * w + x] = s / ((y1 - y0) * (x1 - x0));
+      let s = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx; if (xx < 0 || xx >= w) continue;
+          s += src[yy * w + xx]; n++;
+        }
+      }
+      out[y * w + x] = s / n;
     }
   }
   return out;
 }
 
+// 흑백 변환 + 어두운 화면 반전 + (모니터) 줄무늬 완화. 나머지는 엔진에 맡김.
 export async function preprocess(blob, mode) {
   const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   let w = bmp.width, h = bmp.height;
-  const scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+  const scale = Math.min(1, O.maxSide / Math.max(w, h));
   w = Math.round(w * scale); h = Math.round(h * scale);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -61,76 +76,143 @@ export async function preprocess(blob, mode) {
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
 
-  // 흑백
   let g = new Float32Array(w * h);
-  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-
-  // 어두운 화면(흰 글자) 자동 반전
   let sum = 0;
-  for (let j = 0; j < g.length; j += 7) sum += g[j];
-  if (sum / Math.ceil(g.length / 7) < 100) for (let j = 0; j < g.length; j++) g[j] = 255 - g[j];
-
-  // 모니터: 화면 줄무늬(모아레) 완화
-  if (mode === 'screen') g = boxBlur(boxBlur(g, w, h, 1), w, h, 1);
-
-  // 조명 얼룩·그림자 제거: 배경 추정치로 나누기 (축소해서 계산)
-  const k = 4, sw = Math.ceil(w / k), sh = Math.ceil(h / k);
-  const small = new Float32Array(sw * sh);
-  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
-    // 블록 내 최댓값(배경=밝은 쪽)
-    let m = 0;
-    for (let yy = y * k; yy < Math.min(h, y * k + k); yy++) for (let xx = x * k; xx < Math.min(w, x * k + k); xx++) {
-      const v = g[yy * w + xx]; if (v > m) m = v;
-    }
-    small[y * sw + x] = m;
-  }
-  const bg = boxBlur(small, sw, sh, Math.max(4, Math.round(Math.min(sw, sh) / 30)));
-  const norm = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const b = Math.max(30, bg[Math.min(sh - 1, (y / k) | 0) * sw + Math.min(sw - 1, (x / k) | 0)]);
-    norm[y * w + x] = Math.min(255, (g[y * w + x] / b) * 255);
-  }
-
-  // 대비 늘리기(하위 1% ~ 배경)
-  const hist = new Uint32Array(256);
-  for (let j = 0; j < norm.length; j++) hist[norm[j] | 0]++;
-  let lo = 0, acc = 0;
-  const cut = norm.length * 0.01;
-  while (lo < 255 && (acc += hist[lo]) < cut) lo++;
-  const hi = 235;
-  const range = Math.max(20, hi - lo);
-  for (let i = 0, j = 0; j < norm.length; i += 4, j++) {
-    let v = ((norm[j] - lo) / range) * 255;
-    v = v < 0 ? 0 : v > 255 ? 255 : v;
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) { g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += g[j]; }
+  const invert = sum / g.length < 100;           // 어두운 바탕(흰 글자)
+  if (mode === 'screen') g = boxBlur3(boxBlur3(g, w, h), w, h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) {
+    const v = invert ? 255 - g[j] : g[j];
     d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   return c;
 }
 
+// ---------- 인식 ----------
+const cleanSpaces = (s) => s.replace(/[ \t]+/g, ' ').trim();
+const JUNK = /^[_|ㅣ\\:;'"`~^.,·、\-ㄱ-ㅎㅏ-ㅣ]+$/;   // 홀로 선 기호·낱자모
+const lowNoHangul = (wd, limit) => JUNK.test(wd.text) || (!HANGUL.test(wd.text) && wd.confidence < limit);
+
+
+
+// 조각 이미지 흑백 이진화(Otsu)
+function binarize(c) {
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const im = x.getImageData(0, 0, c.width, c.height), d = im.data;
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < d.length; i += 4) hist[d[i]]++;
+  const total = d.length / 4;
+  let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let sB = 0, wB = 0, best = 0, th = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue;
+    const wF = total - wB; if (!wF) break;
+    sB += t * hist[t];
+    const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2;
+    if (v > best) { best = v; th = t; }
+  }
+  for (let i = 0; i < d.length; i += 4) { const v = d[i] > th ? 255 : 0; d[i] = d[i + 1] = d[i + 2] = v; }
+  x.putImageData(im, 0, 0);
+}
+
+// 영문 2단계: 의심 단어만 영어 모델로 다시 읽기
+async function retryLatin(canvas, words, lb) {
+  const targets = words.filter((wd) => !HANGUL.test(wd.text) && /[A-Za-z0-9]/.test(wd.text) && wd.confidence < O.retryMaxConf)
+    .slice(0, O.retryMaxWords);
+  if (!targets.length) return;
+  const eng = await initEng();
+  for (const wd of targets) {
+    const b = wd.bbox;
+    // 세로 범위는 줄 높이 기준(단어 상자가 윗줄까지 걸치는 경우 방지)
+    const ly0 = Math.max(b.y0, lb.y0), ly1 = Math.min(b.y1, lb.y1);
+    const lh = Math.max(8, ly1 - ly0);
+    const padY = Math.round(lh * 0.15), padX = padY;
+    const x0 = Math.max(0, b.x0 - padX), y0 = Math.max(0, ly0 - padY);
+    const cw = Math.min(canvas.width - x0, b.x1 - b.x0 + padX + 1);   // 오른쪽은 옆 글자가 섞이지 않게 거의 붙여 자름
+    const ch = Math.min(canvas.height - y0, lh + padY * 2);
+    if (cw < 4 || ch < 4) continue;
+    const cc = document.createElement('canvas');
+    // 작은 조각은 2배로 키워서 읽기
+    const k = ch < 40 ? 2 : 1;
+    cc.width = cw * k; cc.height = ch * k;
+    const cx = cc.getContext('2d');
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, cc.width, cc.height);
+    cx.drawImage(canvas, x0, y0, cw, ch, 0, 0, cw * k, ch * k);
+    try {
+      // 한 줄(7) → 한 단어(8) → 흑백 이진화 후 한 줄 순서로 시도
+      let good = [];
+      for (const [psm, bin] of [['7', false], ['8', false], ['7', true]]) {
+        if (bin) binarize(cc);
+        await eng.setParameters({ tessedit_pageseg_mode: psm });
+        const { data } = await eng.recognize(cc, {}, { blocks: true });
+        const ew = [];
+        for (const bl of data.blocks || []) for (const p of bl.paragraphs) for (const l of p.lines) for (const x of l.words) ew.push(x);
+        good = ew.filter((x) => x.confidence >= 30 && /[A-Za-z0-9]/.test(x.text));
+        if (good.length) break;
+      }
+      if (!good.length) continue;
+      let text = good.map((x) => x.text).join(' ').replace(/[^\w)(\][.,&%'"/:-]+$/, '');
+      // 원래 단어가 여는 괄호로 끝나면, 영어 결과도 괄호 뒤(옆 한글을 잘못 읽은 부분)를 버림
+      if (/[(\[]$/.test(wd.orig) && text.includes('(')) text = text.slice(0, text.lastIndexOf('(') + 1);
+      if (/[)\]]$/.test(wd.orig) && text.includes(')')) text = text.slice(0, text.lastIndexOf(')') + 1);
+      const conf = good.reduce((s, x) => s + x.confidence, 0) / good.length;
+      if (/[A-Za-z]/.test(text) && conf >= wd.confidence + O.retryMargin) wd.text = text;
+    } catch { /* 다시 읽기 실패 시 원래 결과 유지 */ }
+    cc.width = cc.height = 0;
+  }
+}
+
+// 결과: { lines: [{ text, keep, conf, para }] }  para=true 면 앞에 빈 줄
 export async function recognize(blob, mode, onProgress) {
   const worker = await initOcr();
   const canvas = await preprocess(blob, mode);
   progressCb = onProgress;
   try {
-    const { data } = await worker.recognize(canvas);
-    return cleanText(data.text || '');
+    const { data } = await worker.recognize(canvas, {}, { blocks: true });
+    const out = [];
+    for (const bl of data.blocks || []) {
+      for (const p of bl.paragraphs) {
+        let first = true;
+        for (const l of p.lines) {
+          const keep = l.confidence >= O.lineMinConf;
+          let text = cleanSpaces(l.text);
+          if (keep) {
+            const words = l.words.map((x) => ({ text: x.text, orig: x.text, confidence: x.confidence, bbox: x.bbox }));
+            // 줄 앞뒤 잡티 떼기
+            while (words.length && lowNoHangul(words[0], O.edgeWordMinConf)) {
+              const wd = words.shift();
+              if (text.startsWith(wd.orig)) text = text.slice(wd.orig.length).trimStart();
+            }
+            while (words.length && lowNoHangul(words[words.length - 1], O.edgeWordMinConf)) {
+              const wd = words.pop();
+              if (text.endsWith(wd.orig)) text = text.slice(0, -wd.orig.length).trimEnd();
+            }
+            // 영문 다시 읽기 → 바뀐 단어만 줄 안에서 교체
+            await retryLatin(canvas, words, l.bbox);
+            for (const wd of words) if (wd.text !== wd.orig) text = text.replace(wd.orig, wd.text);
+          }
+          if (!text) continue;
+          out.push({ text, keep, conf: Math.round(l.confidence), para: first && out.length > 0 });
+          first = false;
+        }
+      }
+    }
+    return { lines: out };
   } finally {
     progressCb = null;
     canvas.width = canvas.height = 0; // 메모리 해제
   }
 }
 
-// 한글 사이 불필요한 공백 정리 등 가벼운 후처리
-function cleanText(t) {
-  return t
-    .replace(/\r/g, '')
-    .replace(/[ \t]{4,}[|ㅣlI1!]?[ \t]*$/gm, '')   // 줄 끝 테두리 잡티
-    .replace(/^[ \t]*[|ㅣ][ \t]*$/gm, '')          // 잡티만 있는 줄
-    .replace(/[ \t]{3,}/g, '  ')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+export function linesToText(lines) {
+  let s = '';
+  for (const l of lines) {
+    if (!l.keep) continue;
+    if (s) s += l.para ? '\n\n' : '\n';
+    s += l.text;
+  }
+  return s;
 }
 
 export function setProgressHandler(fn) { progressCb = fn; }
