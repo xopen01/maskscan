@@ -461,13 +461,36 @@ async function copyOut() {
   }
 }
 
+// 지금 열린 브라우저 이름(공유 안 될 때 안내용)
+function browserName() {
+  const ua = navigator.userAgent;
+  if (/KAKAOTALK/i.test(ua)) return { name: '카카오톡 안 브라우저', inApp: true };
+  if (/NAVER\(inapp|NAVER/i.test(ua)) return { name: '네이버 앱 안 브라우저', inApp: true };
+  if (/Instagram|FBAN|FBAV|Line\//i.test(ua)) return { name: '앱 안 브라우저', inApp: true };
+  if (/; wv\)/.test(ua)) return { name: '앱 안 브라우저', inApp: true };
+  if (/SamsungBrowser/i.test(ua)) return { name: '삼성 인터넷', inApp: false };
+  if (/Firefox/i.test(ua)) return { name: 'Firefox', inApp: false };
+  if (/Chrome/i.test(ua)) return { name: 'Chrome', inApp: false };
+  return { name: '이 브라우저', inApp: false };
+}
+
 async function shareOut() {
   const t = outputText();
-  if (!navigator.share) { await copyOut(); toast('공유를 지원하지 않아 복사했습니다'); return; }
+  if (!navigator.share) {
+    await copyOut();
+    const b = browserName();
+    pop(b.inApp
+      ? `${b.name}에서는 공유 기능을 쓸 수 없어요.\n내용은 복사해 두었어요.\n\n다음부터는 화면 오른쪽 위(또는 아래) 메뉴에서 "다른 브라우저로 열기" → Chrome 으로 열어 주세요.`
+      : `${b.name}에서 공유 기능을 찾지 못했어요.\n내용은 복사해 두었어요. Claude 앱에서 붙여넣기 해 주세요.`,
+    [{ label: '확인', cls: 'primary' }]);
+    return;
+  }
   try {
     await navigator.share({ text: t });
   } catch (e) {
-    if (e?.name !== 'AbortError') { await copyOut(); toast('공유에 실패해 복사했습니다'); }
+    if (e?.name === 'AbortError') return;
+    await copyOut();
+    pop(`공유 창을 열지 못했어요(${e?.name || '오류'}).\n내용은 복사해 두었어요. Claude 앱에서 붙여넣기 해 주세요.`, [{ label: '확인', cls: 'primary' }]);
   }
 }
 
