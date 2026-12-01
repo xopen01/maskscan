@@ -115,3 +115,7 @@ button { font: inherit; }
 .thumbs .blur { position: absolute; left: 3px; bottom: 2px; font-size: 11px; background: #e53935; color: #fff; padding: 0 4px; border-radius: 3px; }
 
 .link.reload { font-size: 22px; line-height: 1; padding: 2px 8px; }
+
+/* 조명 버튼 */
+.torch { position: absolute; top: 10px; right: 10px; z-index: 3; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 18px; padding: 7px 14px; font-size: 14px; }
+.torch.on { background: #f5d547; color: #111; border-color: #f5d547; font-weight: 600; }

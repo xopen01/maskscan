@@ -32,6 +32,7 @@ export async function startCamera(videoEl) {
 
 export function stopCamera() {
   stopMeter();
+  torchOn = false;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
   track = null;
@@ -40,6 +41,19 @@ export function stopCamera() {
 }
 
 export const cameraOn = () => !!stream;
+
+// ---------- 조명(손전등) ----------
+let torchOn = false;
+export const torchSupported = () => !!caps.torch;
+export async function setTorch(on) {
+  if (!track || !caps.torch) return false;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: !!on }] });
+    torchOn = !!on;
+    return true;
+  } catch { return false; }
+}
+export const isTorchOn = () => torchOn;
 
 // ---------- 초점 ----------
 async function setFocus(mode) {
@@ -164,6 +178,7 @@ async function takeRaw() {
   if (Math.max(video.videoWidth, video.videoHeight) >= 3000 || !imageCapture) return grabFrame();
   try {
     const b = await withTimeout(imageCapture.takePhoto(await photoSettings()), 4000);
+    if (torchOn) setTorch(true);   // 촬영 후 조명이 꺼지는 폰 대비
     if (b && b.size > 0) return b;
   } catch {
     imageCapture = null; // 이후로는 프레임 방식

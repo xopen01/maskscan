@@ -1,4 +1,4 @@
-import { startCamera, stopCamera, capture, cameraOn, setMeterListener } from './camera.js';
+import { startCamera, stopCamera, capture, cameraOn, setMeterListener, torchSupported, setTorch, isTorchOn } from './camera.js';
 import { setProgressHandler, linesToText } from './ocr.js';
 import { initEngine, recognizeAny, engineName, isAi } from './engine.js';
 import {
@@ -76,6 +76,7 @@ async function openCamera() {
   try {
     await startCamera($('#video'));
     msg.classList.add('hidden');
+    updateTorchBtn();
   } catch (e) {
     $('#cam-msg-text').textContent = (e && e.name === 'NotAllowedError')
       ? '카메라 권한이 필요합니다. 브라우저 주소창의 권한 설정에서 카메라를 허용해 주세요.'
@@ -96,6 +97,20 @@ function setMode(m) {
     b.setAttribute('aria-checked', on);
   });
   $('#mode-tip').textContent = MODE_TIP[m];
+}
+
+// 조명 버튼: 지원하는 폰에서만 보임, 기본은 꺼짐
+function updateTorchBtn() {
+  const b = $('#btn-torch');
+  b.classList.toggle('hidden', !torchSupported());
+  b.classList.toggle('on', isTorchOn());
+  b.setAttribute('aria-pressed', isTorchOn());
+  b.textContent = isTorchOn() ? '조명 켜짐' : '조명';
+}
+async function toggleTorch() {
+  const ok = await setTorch(!isTorchOn());
+  if (!ok) toast('이 폰에서는 조명을 켤 수 없어요');
+  updateTorchBtn();
 }
 
 // 연속 촬영: 누른 횟수만큼 순서대로 처리
@@ -579,6 +594,7 @@ function clearDict() {
 document.querySelectorAll('.mode button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 $('#btn-shutter').addEventListener('click', shoot);
 $('#btn-cam').addEventListener('click', openCamera);
+$('#btn-torch').addEventListener('click', toggleTorch);
 $('#btn-to-ocr').addEventListener('click', runOcr);
 $('#btn-more').addEventListener('click', () => { closeEditorIfOpen(); show('capture'); });
 $('#btn-edit').addEventListener('click', toggleEdit);
