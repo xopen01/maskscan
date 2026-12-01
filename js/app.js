@@ -495,6 +495,27 @@ function wipe() {
   renderThumbs();
 }
 
+// ---------- 새로고침(최신 버전 받기) ----------
+const APP_FILES = [
+  './', 'index.html', 'style.css', 'check.html', 'check.css',
+  'js/app.js', 'js/camera.js', 'js/ocr.js', 'js/paddle.js', 'js/engine.js', 'js/mask.js', 'js/ner.js', 'js/wordpiece.js', 'js/check.js',
+  'rules/names.js', 'rules/numbers.js', 'rules/orgs.js', 'rules/ocr.js', 'rules/ner.js', 'rules/version.js', 'rules/tests.js',
+  'lib/tesseract.min.js', 'lib/ort/ort.wasm.min.js',
+];
+async function hardReload() {
+  toast('최신 버전 받는 중…', 4000);
+  // 브라우저에 저장된 옛 파일을 새로 받아 덮어씀(문서 데이터와 무관)
+  await Promise.all(APP_FILES.map((f) => fetch(new URL(f, document.baseURI), { cache: 'reload' }).catch(() => {})));
+  location.reload();
+}
+function askReload() {
+  if (!state.pages.length) { hardReload(); return; }
+  pop('최신 버전으로 새로고침합니다.\n찍은 사진과 인식한 글자는 모두 지워집니다.\n(단어장은 그대로 남습니다)', [
+    { label: '취소' },
+    { label: '새로고침', cls: 'primary', fn: hardReload },
+  ]);
+}
+
 function askWipe() {
   pop('찍은 사진, 인식한 글자, 치환표를 모두 지웁니다.\n(단어장은 그대로 남습니다)', [
     { label: '취소' },
@@ -545,6 +566,7 @@ $('#btn-copy').addEventListener('click', () => confirmIfCandidates(copyOut));
 $('#btn-share').addEventListener('click', () => confirmIfCandidates(shareOut));
 $('#btn-wipe').addEventListener('click', askWipe);
 $('#btn-dict').addEventListener('click', openDict);
+$('#btn-reload').addEventListener('click', askReload);
 $('#dict-save').addEventListener('click', saveDict);
 $('#dict-close').addEventListener('click', closeDict);
 $('#dict-export').addEventListener('click', exportDict);

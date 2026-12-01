@@ -113,3 +113,5 @@ button { font: inherit; }
 .frame.bad { border: 3px dashed rgba(245, 213, 71, .9); }
 .viewer-hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 3px #000; pointer-events: none; }
 .thumbs .blur { position: absolute; left: 3px; bottom: 2px; font-size: 11px; background: #e53935; color: #fff; padding: 0 4px; border-radius: 3px; }
+
+.link.reload { font-size: 22px; line-height: 1; padding: 2px 8px; }
