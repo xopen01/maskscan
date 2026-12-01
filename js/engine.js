@@ -3,14 +3,14 @@
 
 import { AI_ENABLED, OCR_OPTIONS } from '../rules/ocr.js';
 
-// 워드·한글 메뉴 글자가 2개 이상 섞인 줄 → 잡음
-const UI_WORDS = OCR_OPTIONS.uiNoiseWords.split(/\s{2,}|\s(?=[A-Za-z가-힣]{2,}(?:\s|$))/).map((x) => x.trim()).filter(Boolean);
+// 워드·한글 메뉴 글자가 한 줄에 3번 이상 나오면 → 잡음
+const UI_WORDS = OCR_OPTIONS.uiNoiseWords.split('|').map((x) => x.trim()).filter(Boolean);
 function markUiNoise(res) {
   for (const l of res.lines || []) {
     if (!l.keep) continue;
-    let hits = 0;
-    for (const w of UI_WORDS) if (l.text.includes(w)) hits++;
-    if (hits >= 2) l.keep = false;
+    let hits = 0;   // 메뉴 글자가 나온 횟수(같은 글자 반복 포함)
+    for (const w of UI_WORDS) hits += l.text.split(w).length - 1;
+    if (hits >= 3) l.keep = false;
   }
   return res;
 }
