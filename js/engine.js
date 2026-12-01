@@ -1,7 +1,19 @@
 // 인식 엔진 선택: AI(PaddleOCR) 우선, 불러오지 못하면 기본 엔진(Tesseract)으로 자동 전환
 // 주소 뒤에 ?basic 을 붙이면 기본 엔진만 사용(비교·점검용)
 
-import { AI_ENABLED } from '../rules/ocr.js';
+import { AI_ENABLED, OCR_OPTIONS } from '../rules/ocr.js';
+
+// 워드·한글 메뉴 글자가 2개 이상 섞인 줄 → 잡음
+const UI_WORDS = OCR_OPTIONS.uiNoiseWords.split(/\s{2,}|\s(?=[A-Za-z가-힣]{2,}(?:\s|$))/).map((x) => x.trim()).filter(Boolean);
+function markUiNoise(res) {
+  for (const l of res.lines || []) {
+    if (!l.keep) continue;
+    let hits = 0;
+    for (const w of UI_WORDS) if (l.text.includes(w)) hits++;
+    if (hits >= 2) l.keep = false;
+  }
+  return res;
+}
 import { initOcr, recognize as recognizeBasic } from './ocr.js';
 import { initAi, recognizeAi } from './paddle.js';
 
@@ -20,7 +32,7 @@ export async function initEngine() {
 
 export async function recognizeAny(blob, pageMode, onProgress) {
   if (mode === 'ai') {
-    try { return await recognizeAi(blob, pageMode, onProgress); } catch (e) { console.error(e); mode = 'basic'; }
+    try { return markUiNoise(await recognizeAi(blob, pageMode, onProgress)); } catch (e) { console.error(e); mode = 'basic'; }
   }
-  return recognizeBasic(blob, pageMode, onProgress);
+  return markUiNoise(await recognizeBasic(blob, pageMode, onProgress));
 }

@@ -23,6 +23,14 @@ export const INDUSTRY_SUFFIX = `
 //   예) Absolute Partners, Hanbit Capital, ABC Co., Ltd.
 export const ENGLISH_SUFFIX = `Partners Capital Holdings Securities Investments Investment Bank Advisors Ventures Group Management Asset Inc Corp Corporation Ltd LLC LP Co`;
 
+// 회사 모양 규칙 중 노란 후보 없이 바로 자동 치환할 것 (기본: 없음 → 모두 노란 후보로 두고 직접 선택)
+//   넣을 수 있는 값: corp((주)·㈜·주식회사) spc(○○제일차 유동화회사) eng(영문 꼬리) ind(업종 꼬리) label(항목명 뒤) role(괄호 속 역할)
+//   예) `corp spc` 로 바꾸면 (주) 붙은 이름과 유동화회사는 자동 치환
+export const AUTO_ORG_PATTERNS = ``;
+
+// 이름 뒤 괄호에 붙는 역할: 한빛(위탁자), 새봄(수탁자) → 회사 후보
+export const ROLE_IN_PAREN = `위탁자 수탁자 수익자 발행인 발행사 매수인 매도인 차주 대주 보증인 채무자 채권자 원고 피고 피신청인 시행사 시공사 운용사 판매사 자산관리자 업무수탁자 주관사 인수인`;
+
 // 회사를 가리키는 항목명: 바로 뒤(괄호·콜론 포함)에 오는 이름을 회사 후보로
 //   예) 매수법인(○○), 회사명: ○○, 거래처 ○○
 export const ORG_LABELS = `매수법인 매도법인 발행법인 법인명 회사명 상호 업체명 거래처 발행사 발행회사 운용사 수탁사 판매사 시행사 시공사 차주 매수인 매도인 상대방`;

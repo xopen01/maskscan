@@ -48,6 +48,8 @@ function nearWord(a, b) {
   return diff + (a.length - i) + (b.length - j) <= 1;
 }
 const ORG_LABELS = words(OR.ORG_LABELS).sort(byLenDesc);
+const AUTO_ORG_SRC = new Set(words(OR.AUTO_ORG_PATTERNS));
+const ROLE_RE = new RegExp(`(?<![가-힣A-Za-z0-9&·])([가-힣A-Za-z0-9&·]{2,20})\\s?[(（](?:${words(OR.ROLE_IN_PAREN).join('|')})[)）]`, 'g');
 const CORP_RE_SRC = `(?:\\(\\s?(?:${words(OR.CORP_MARKS_BRACKET).join('|')})\\s?\\)|[${words(OR.CORP_MARKS_SINGLE).join('')}]|(?:${words(OR.CORP_MARKS_WORD).join('|')}))`;
 const ORG_TOKEN = '[가-힣A-Za-z0-9&·]{2,20}';
 const W = '[가-힣A-Za-z0-9&·]';
@@ -402,6 +404,13 @@ function detectOrgs(origText, origTaken) {
       if (name.length >= 2 && !NOT_ORGS.has(name) && !STOP.has(name) && !taken(pos, pos + name.length)) found.push({ name, pos, src: 'label' });
     }
   }
+  // 괄호 속 역할: 한빛(위탁자) — 사람 이름처럼 생겼으면 회사 후보에서 제외(이름 규칙이 처리)
+  ROLE_RE.lastIndex = 0;
+  let rm;
+  while ((rm = ROLE_RE.exec(text))) {
+    const n = rm[1];
+    if (!taken(rm.index, rm.index + n.length) && !plausibleName(n) && !STOP.has(n)) push(n, rm.index, 'role');
+  }
   // 업종 꼬리: ○○증권, ○○자산운용
   const re = /[가-힣A-Za-z0-9&·]+/g;
   let m;
@@ -450,6 +459,14 @@ export function analyze(text, session) {
   auto.sort((a, b) => a.pos - b.pos);
   for (const a of auto) if (!session.rejected.has(a.name)) addName(session, a.name, 'auto');
 
+  // 2-1) 괄호 속 역할 앞의 사람 이름(애매): 홍길동(위탁자)
+  ROLE_RE.lastIndex = 0;
+  let rn;
+  while ((rn = ROLE_RE.exec(text))) {
+    const n = rn[1];
+    if (n.length >= 3 && plausibleName(n) && !taken(rn.index, rn.index + n.length)) weak.push({ name: n, pos: rn.index });
+  }
+
   // 3) 회사 후보
   const orgFound = detectOrgs(text, taken);
 
@@ -475,7 +492,11 @@ export function analyze(text, session) {
   {
     const srcs = new Map();
     for (const o of orgFound) if (o.src) { if (!srcs.has(o.name)) srcs.set(o.name, new Set()); srcs.get(o.name).add(o.src); }
-    for (const [n, set] of srcs) if (set.size >= 2 && !session.orgs.has(n) && !session.orgRejected.has(n)) addOrg(session, n, 'auto');
+    for (const [n, set] of srcs) {
+      if (session.orgs.has(n) || session.orgRejected.has(n)) continue;
+      // 서로 다른 규칙 두 가지 이상, 또는 확실한 회사 모양((주)·유동화회사)이면 자동
+      if (set.size >= 2 || [...set].some((x) => AUTO_ORG_SRC.has(x))) addOrg(session, n, 'auto');
+    }
   }
 
   // 3-2) 같은 계열 유동화회사: 하나가 확정되면 나머지(제이차·제삼차…)도 확정
