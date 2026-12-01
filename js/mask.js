@@ -342,10 +342,10 @@ function detectOrgs(origText, origTaken) {
   const { out: text, map } = joinBrokenLines(origText);
   const taken = (a, b) => origTaken(map[a], map[b - 1] + 1);
   const found = [];
-  const push = (name, pos) => {
+  const push = (name, pos, src) => {
     name = stripJosa(name);
     if (name.length < 2 || NOT_ORGS.has(name) || /^\d+$/.test(name)) return;
-    found.push({ name, pos });
+    found.push({ name, pos, src });
   };
   // (주) 앞뒤
   for (const re of [...CORP_PREFIX_RES, CORP_SUFFIX_RE]) {
@@ -354,13 +354,13 @@ function detectOrgs(origText, origTaken) {
     while ((m = re.exec(text))) {
       const name = m[1];
       const pos = m.index + m[0].indexOf(name);
-      if (!taken(pos, pos + name.length)) push(name, pos);
+      if (!taken(pos, pos + name.length)) push(name, pos, 'corp');
     }
   }
   // 유동화회사: ○○제일차, ○○제이차, ○○제1차
   const spcRe = /([가-힣A-Za-z]{2,}제[일이삼사오육칠팔구십\d]{1,3}차)/g;
   let sm;
-  while ((sm = spcRe.exec(text))) if (!taken(sm.index, sm.index + sm[1].length)) push(sm[1], sm.index);
+  while ((sm = spcRe.exec(text))) if (!taken(sm.index, sm.index + sm[1].length)) push(sm[1], sm.index, 'spc');
   // 영문 회사명: Absolute Partners, Hanbit Capital (꼬리 낱말은 한 글자 오타 허용)
   ENG_PHRASE_RE.lastIndex = 0;
   let em;
@@ -370,7 +370,7 @@ function detectOrgs(origText, origTaken) {
     const ws = name.replace(/,?\s?Ltd\.?$/, '').split(/\s+/);
     const last = ws[ws.length - 1].replace(/\.$/, '');
     if (!ENG_SUFFIX.some((sf) => nearWord(last, sf))) continue;
-    if (!taken(em.index, em.index + em[0].length)) found.push({ name, pos: em.index });
+    if (!taken(em.index, em.index + em[0].length)) found.push({ name, pos: em.index, src: 'eng' });
   }
   // 회사를 가리키는 항목명 바로 뒤: 매수법인(○○), 회사명: ○○, 거래처 ○○
   for (const lab of ORG_LABELS) {
@@ -381,7 +381,7 @@ function detectOrgs(origText, origTaken) {
       const raw = (lm[1] || lm[2]).trim();
       const name = lm[1] ? raw : stripJosa(raw);
       const pos = lm.index + lm[0].indexOf(raw);
-      if (name.length >= 2 && !NOT_ORGS.has(name) && !STOP.has(name) && !taken(pos, pos + name.length)) found.push({ name, pos });
+      if (name.length >= 2 && !NOT_ORGS.has(name) && !STOP.has(name) && !taken(pos, pos + name.length)) found.push({ name, pos, src: 'label' });
     }
   }
   // 업종 꼬리: ○○증권, ○○자산운용
@@ -397,7 +397,7 @@ function detectOrgs(origText, origTaken) {
       const rest = run.slice(idx + suf.length);
       if (rest && !JOSA.includes(rest)) continue;
       if (NOT_ORGS.has(core)) break;
-      push(core, m.index);
+      push(core, m.index, 'ind');
       break;
     }
   }
@@ -451,6 +451,13 @@ export function analyze(text, session) {
       if ((strongAi || (alsoRule && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
       else if (e.conf >= NO.personCandConf) weak.push({ name: n, pos: e.pos || 0 });
     }
+  }
+
+  // 3-1b) 서로 다른 회사 규칙 두 가지 이상에 걸린 이름은 자동 확정 (예: 매수법인(…) + 영문 Partners)
+  {
+    const srcs = new Map();
+    for (const o of orgFound) if (o.src) { if (!srcs.has(o.name)) srcs.set(o.name, new Set()); srcs.get(o.name).add(o.src); }
+    for (const [n, set] of srcs) if (set.size >= 2 && !session.orgs.has(n) && !session.orgRejected.has(n)) addOrg(session, n, 'auto');
   }
 
   // 3-2) 같은 계열 유동화회사: 하나가 확정되면 나머지(제이차·제삼차…)도 확정
