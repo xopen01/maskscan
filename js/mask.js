@@ -341,6 +341,10 @@ function detectOrgs(origText, origTaken) {
       if (!taken(pos, pos + name.length)) push(name, pos);
     }
   }
+  // 유동화회사: ○○제일차, ○○제이차, ○○제1차
+  const spcRe = /([가-힣A-Za-z]{2,}제[일이삼사오육칠팔구십\d]{1,3}차)/g;
+  let sm;
+  while ((sm = spcRe.exec(text))) if (!taken(sm.index, sm.index + sm[1].length)) push(sm[1], sm.index);
   // 영문 회사명: Absolute Partners, Hanbit Capital
   ENG_ORG_RE.lastIndex = 0;
   let em;
@@ -416,6 +420,14 @@ export function analyze(text, session) {
       if ((strongAi || (alsoRule && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
       else if (e.conf >= NO.personCandConf) weak.push({ name: n, pos: e.pos || 0 });
     }
+  }
+
+  // 3-2) 같은 계열 유동화회사: 하나가 확정되면 나머지(제이차·제삼차…)도 확정
+  const spcBase = (n) => n.replace(/제[일이삼사오육칠팔구십\d]{1,3}차$/, '');
+  for (const o of orgFound) {
+    if (!/제[일이삼사오육칠팔구십\d]{1,3}차$/.test(o.name) || session.orgs.has(o.name) || session.orgRejected.has(o.name)) continue;
+    const b = spcBase(o.name);
+    if (b.length >= 2 && [...session.orgs.keys()].some((k) => k !== o.name && spcBase(k) === b)) addOrg(session, o.name, 'auto');
   }
 
   // 4) 확정 이름·회사 표시 (긴 것부터)

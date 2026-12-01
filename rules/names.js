@@ -136,7 +136,7 @@ export const NOT_NAMES = `
 export const NAME_LIKE_PREFIX = `이상 이미 이유 정상 정지 정기 유지 조정 한정 지원 하나 송이 은행 진주 성진`;
 
 // 이름 끝 글자로 잘 쓰이지 않는 글자 (일반 명사의 꼬리)
-export const BAD_LAST_CHAR = `적 료 율 률 액 팀 부 실 점 청 처 층 측 별 등 들 월 년 건 회 량 값 법 내 외 간 급 세 품 사 함 및 상 죄 락 으`;
+export const BAD_LAST_CHAR = `적 료 율 률 액 팀 부 실 점 청 처 층 측 별 등 들 월 년 건 회 량 값 법 내 외 간 급 세 품 사 함 및 상 죄 락 으 감`;
 
 // 판정 기준
 export const NAME_OPTIONS = {

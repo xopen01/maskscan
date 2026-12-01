@@ -102,7 +102,9 @@ export async function findEntities(text) {
   const best = new Map();
   for (const e of ents) {
     if (e.type !== 'PS' && e.type !== 'OG') continue;
-    const name = out.slice(e.start, e.end).trim();
+    let end = e.end;
+    if (e.type === 'OG') while (end < out.length && /[가-힣A-Za-z0-9]/.test(out[end])) end++;   // 낱말 끝까지
+    const name = out.slice(e.start, end).trim();
     if (name.length < 2) continue;
     const conf = e.ps.reduce((a, b) => a + b, 0) / e.ps.length;
     const k = e.type + ':' + name;

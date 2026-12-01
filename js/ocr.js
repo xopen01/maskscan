@@ -208,7 +208,7 @@ export async function recognize(blob, mode, onProgress) {
 // 종이에서 줄이 바뀐 자리를 문단 단위로 이어 붙임
 //  - 문장 끝(. ? ! :), 다음 줄이 번호·기호·"항목:"으로 시작, 짧은 줄(제목·머리글) 뒤에서는 줄을 유지
 //  - 한글끼리는 붙여 쓰고(한글 문서는 글자 단위로 줄이 바뀜), 영문·숫자·문장부호 사이는 띄어 씀
-const LIST_START = /^(\d{1,2}[.)]\s|[가-하][.)]\s?|\(\d{1,2}\)|\([가-하]\)|[①-⑳]|[-•·※□■○●▶◆▷☞]|---\s)/;
+const LIST_START = /^(\d{1,2}[.)]\s|[가-하][.)]\s*[^\s.]|\(\d{1,2}\)|\([가-하]\)|[①-⑳]|[-•·※□■○●▶◆▷☞]|---\s)/;
 const LABEL_START = /^[가-힣A-Za-z0-9 ]{1,10}\s?:/;
 const SENT_END = /[.?!:;。」』”"]$|[다음함됨임요]\.?$/;
 
@@ -223,6 +223,7 @@ function shouldBreak(cur, next, typical) {
 // 다음 줄이 조사로 시작하면 앞 단어에 붙임: "외부인 / 에게 유출" → "외부인에게 유출"
 const JOSA_START = /^(을|를|에|에게|에서|에는|에도|으로|으며|은|는|의|와|과|가|이|도|로)(?=[\s,.)]|$)/;
 const SPACE_AFTER = new RegExp(`(${O.reflowSpaceAfter.trim().split(/\s+/).join('|')})$`);
+const SPACE_WORDS = new Set(O.reflowSpaceWords.trim().split(/\s+/));
 
 function joinPair(a, b) {
   const x = a[a.length - 1], y = b[0];
@@ -231,6 +232,7 @@ function joinPair(a, b) {
   const lastWord = a.slice(a.lastIndexOf(' ') + 1);
   // 앞 줄 끝이 "~으로/~에서/~하며/~을"처럼 낱말이 끝나는 모양이면 띄움, 아니면 낱말 중간으로 보고 붙임
   if (lastWord.length >= 2 && SPACE_AFTER.test(lastWord)) return a + ' ' + b;
+  if (SPACE_WORDS.has(lastWord)) return a + ' ' + b;              // 및·등·또는 같은 홀로 쓰는 말
   return a + b;
 }
 
