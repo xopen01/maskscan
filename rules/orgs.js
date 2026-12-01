@@ -19,6 +19,10 @@ export const INDUSTRY_SUFFIX = `
 파트너스 인베스트먼트 홀딩스 금융지주 벤처스 에셋 운용사 회계법인 법무법인 세무법인
 `;
 
+// 영문 회사명 꼬리 (앞에 대문자로 시작하는 단어 1~3개)
+//   예) Absolute Partners, Hanbit Capital, ABC Co., Ltd.
+export const ENGLISH_SUFFIX = `Partners Capital Holdings Securities Investments Investment Bank Advisors Ventures Group Management Asset Inc Corp Corporation Ltd LLC LP Co`;
+
 // 위 꼬리로 끝나지만 회사 이름이 아닌 일반 단어 (오탐되면 여기에 추가)
 export const NOT_ORGS = `
 증권 은행 보험 생명 유가증권 시중은행 거래은행 주거래은행 인터넷은행 중앙은행 지방은행 외국은행 국내은행

@@ -58,6 +58,7 @@ export const CASES = [
   { group: '회사', input: '한울은행에서 송금, 새봄자산운용 펀드', expect: '한울은행에서 송금, 새봄자산운용 펀드', orgCands: ['한울은행', '새봄자산운용'] },
   { group: '회사', input: '누락 등을 이유로 한빛파트너스를 고발', expect: '누락 등을 이유로 한빛파트너스를 고발', orgCands: ['한빛파트너스'] },
   { group: '회사', input: '누락 등을 이유로 ABC파\n트너스를 사기죄로 고발', expect: '누락 등을 이유로 ABC파\n트너스를 사기죄로 고발', orgCands: ['ABC파트너스'], note: '줄바꿈으로 갈라진 회사명' },
+  { group: '회사', input: '매수법인(Hanbit\nPartners)의 보고서', expect: '매수법인(Hanbit\nPartners)의 보고서', orgCands: ['Hanbit Partners'], note: '영문 회사명, 줄바꿈으로 갈라짐' },
   { group: '회사 오탐 방지', input: '시중은행 거래, 유가증권 매매, 생명보험 가입, 주거래은행 변경', expect: '시중은행 거래, 유가증권 매매, 생명보험 가입, 주거래은행 변경' },
 
   // ---- 단어장 ----

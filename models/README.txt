@@ -1,2 +1,6 @@
 PP-OCRv5_mobile_det, korean_PP-OCRv5_mobile_rec — PaddlePaddle/PaddleOCR, Apache License 2.0.
 Paddle 추론 모델을 paddle2onnx 2.0.1(opset 14)로 변환. rec_dict.txt 는 inference.yml 의 character_dict.
+ner.onnx — KoELECTRA-small-v3-modu-ner (제작: Leo97, https://huggingface.co/Leo97/KoELECTRA-small-v3-modu-ner)
+  기반 모델 monologg/koelectra-small-v3-discriminator, 학습 데이터 국립국어원 모두의 말뭉치(개체명 분석 말뭉치 2021).
+  제작자 안내에 따라 출처를 고지하여 사용. safetensors 가중치를 ONNX(opset 14)로 변환 후 int8 동적 양자화.
+ner_vocab.txt, ner_labels.json — 위 모델의 어휘 사전과 태그 목록.

@@ -6,6 +6,8 @@ import {
   addOrg, removeOrg, rejectOrg, parseDictionary,
 } from './mask.js';
 import { RULES_VERSION, RULES_DATE } from '../rules/version.js';
+import { NER_ENABLED } from '../rules/ner.js';
+import { initNer, findEntities } from './ner.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -260,7 +262,7 @@ function renderReview() {
   const parts = [];
   if (nc) parts.push(`이름 후보 ${nc}`);
   if (oc) parts.push(`회사 후보 ${oc}`);
-  $('#cand-info').textContent = editing ? '' : (parts.length ? parts.join(' · ') : '후보 없음');
+  $('#cand-info').textContent = editing ? '' : (state.nerBusy ? 'AI가 회사·이름 찾는 중… ' : '') + (parts.length ? parts.join(' · ') : '후보 없음');
   const nc2 = nc + oc;
   $('#btn-cand-all').classList.toggle('hidden', editing || !nc2);
   const removed = removedLines();
@@ -277,11 +279,32 @@ function renderReview() {
     const b = document.createElement('td'); b.textContent = m.orig;
     const c = document.createElement('td'); c.className = 'src';
     c.textContent = m.source === 'dict' ? '단어장' : (m.kind === 'name' || m.kind === 'org')
-      ? `${KIND_NAME[m.kind]}·${{ auto: '자동', tap: '확정', manual: '직접' }[m.source] || ''}` : KIND_NAME[m.kind];
+      ? `${KIND_NAME[m.kind]}·${{ auto: '자동', tap: '확정', manual: '직접', ai: 'AI' }[m.source] || ''}` : KIND_NAME[m.kind];
     tr.append(a, b, c);
     tb.appendChild(tr);
   }
   $('#map-count').textContent = r.mapping.length ? `${r.mapping.length}건` : '없음';
+  if (!editing) ensureNer(text);
+}
+
+// AI 회사·사람 이름 찾기 (인식 글자가 바뀔 때마다 한 번)
+let nerJob = null;
+function ensureNer(text) {
+  if (!NER_ENABLED || !text.trim()) return;
+  if (state.session.aiText === text || (nerJob && nerJob.text === text)) return;
+  const job = { text };
+  nerJob = job;
+  state.nerBusy = true;
+  $('#cand-info').textContent = 'AI가 회사·이름 찾는 중… ' + $('#cand-info').textContent;
+  findEntities(text)
+    .then((ents) => { if (nerJob === job) { state.session.ai = ents; state.session.aiText = text; } })
+    .catch((e) => { console.error(e); if (nerJob === job) state.session.aiText = text; })
+    .finally(() => {
+      if (nerJob !== job) return;
+      nerJob = null;
+      state.nerBusy = false;
+      if ($('#s-review').classList.contains('on') && state.edited === null && $('#rv-edit').classList.contains('hidden')) renderReview();
+    });
 }
 
 function outputText() {
@@ -402,6 +425,7 @@ function closeEditorIfOpen() {
 // ---------- ④ 내보내기 ----------
 function confirmIfCandidates(next) {
   closeEditorIfOpen();
+  if (state.nerBusy) { pop('AI가 아직 회사·이름을 찾는 중입니다.\n잠시 후 다시 눌러 주세요.', [{ label: '확인', cls: 'primary' }]); return; }
   const n = state.edited === null ? state.result.candidates.length + state.result.orgCandidates.length : 0;
   if (!n) { next(); return; }
   pop(`노란 후보 ${n}개가 아직 그대로 남아 있습니다.\n그대로 보낼까요?`, [
@@ -446,6 +470,8 @@ function wipe() {
   for (const p of state.pages) URL.revokeObjectURL(p.url);
   state.pages.length = 0;
   state.session = newSession();
+  nerJob = null;
+  state.nerBusy = false;
   state.edited = null;
   state.result = null;
   state.pickText = '';
@@ -525,5 +551,5 @@ setMode('paper');
 renderThumbs();
 show('capture');
 // 인식 엔진은 미리 불러 둠(대기 시간 단축)
-setTimeout(() => initEngine().catch(() => {}), 500);
+setTimeout(() => initEngine().catch(() => {}).finally(() => { if (NER_ENABLED) initNer().catch(() => {}); }), 500);
 

@@ -8,7 +8,8 @@
   - 예비: Tesseract.js(한국어 + 영문 보완). AI 엔진을 불러오지 못하면 자동 전환, 주소 뒤에 `?basic`을 붙이면 예비 엔진만 사용
 - 글자가 아닌 부분(테두리·쪽번호·손글씨 등)에서 나온 확신도 낮은 줄은 자동으로 빼고, 검토 화면에서 되살릴 수 있습니다.
 - 페이지 보안 정책(CSP)으로 같은 사이트 외의 주소에는 접속할 수 없습니다.
-- 치환 대상: 주민·외국인등록번호, 계좌번호, 카드번호, 전화번호, 성명, 회사명(후보)
+- 치환 대상: 주민·외국인등록번호, 계좌번호, 카드번호, 전화번호, 성명, 회사명
+- 회사·사람 이름은 규칙(호칭·법인 표시·업종 꼬리)과 AI 개체명 인식(KoELECTRA-small, 기기 안에서 실행)을 함께 사용합니다.
 - 특정 회사·부서명은 앱의 [단어장]에 입력합니다. 단어장은 해당 기기의 브라우저에만 보관됩니다.
 - 페이지를 닫으면 모든 데이터가 사라집니다.
 
@@ -22,16 +23,18 @@
 | `js/engine.js` | 인식 엔진 선택(AI 우선, 실패 시 예비 엔진) |
 | `js/paddle.js` | AI 인식(글자 위치 찾기 + 글자 읽기) |
 | `js/ocr.js` | 예비 엔진(Tesseract) 인식 |
+| `js/ner.js`, `js/wordpiece.js` | AI 회사·사람 이름 찾기 |
 | `js/mask.js` | 치환 엔진(규칙 적용 처리) |
 | `rules/numbers.js` | 번호 규칙(주민·카드·전화·계좌) |
 | `rules/names.js` | 이름 규칙(성씨·호칭·조사·일반 단어 목록) |
 | `rules/orgs.js` | 회사·부서 규칙(법인 표시·업종 꼬리·부서 단위) |
 | `rules/tests.js` | 규칙 점검 예문(가짜 데이터) |
 | `rules/ocr.js` | 글자 인식 조정값(AI 사용 여부, 잡음 제거 기준 등) |
+| `rules/ner.js` | AI 이름 찾기 기준(자동/후보 확신도, 가리지 않을 기관명) |
 | `rules/version.js` | 규칙 버전 |
 | `check.html` | 규칙 점검 페이지(예문 통과/실패 표시) |
 | `lib/` | tesseract.js 5.1.1, tesseract.js-core 5.1.1 (Apache-2.0), onnxruntime-web 1.31.1 (MIT) |
-| `models/` | PP-OCRv5_mobile_det, korean_PP-OCRv5_mobile_rec (Apache-2.0, ONNX 변환본) |
+| `models/` | PP-OCRv5_mobile_det, korean_PP-OCRv5_mobile_rec (Apache-2.0, ONNX 변환본), KoELECTRA-small-v3-modu-ner (Leo97, 출처 고지 — `models/README.txt`) |
 | `lang/kor.traineddata.gz`, `lang/eng.traineddata.gz` | 한국어·영어 인식 데이터(tessdata_best int, Apache-2.0) |
 
 ## 규칙 수정 방법

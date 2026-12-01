@@ -5,6 +5,7 @@
 import * as NR from '../rules/names.js';
 import * as PR from '../rules/numbers.js';
 import * as OR from '../rules/orgs.js';
+import { NER_OPTIONS as NO, KEEP_ORGS as KEEP_ORGS_TXT } from '../rules/ner.js';
 
 const words = (s) => s.trim().split(/\s+/).filter(Boolean);
 const byLenDesc = (a, b) => b.length - a.length;
@@ -26,6 +27,8 @@ const OPT = NR.NAME_OPTIONS;
 const INDUSTRY = words(OR.INDUSTRY_SUFFIX).sort(byLenDesc);
 const NOT_ORGS = new Set(words(OR.NOT_ORGS));
 const DEPT_UNITS = words(OR.DEPT_UNITS).sort(byLenDesc);
+const KEEP_ORGS = new Set(words(KEEP_ORGS_TXT));
+const ENG_ORG_RE = new RegExp(`\\b((?:[A-Z][A-Za-z&.'-]*\\s){1,3}(?:${words(OR.ENGLISH_SUFFIX).join('|')})\\b\\.?(?:,?\\s?Ltd\\.?)?)`, 'g');
 const CORP_RE_SRC = `(?:\\(\\s?(?:${words(OR.CORP_MARKS_BRACKET).join('|')})\\s?\\)|[${words(OR.CORP_MARKS_SINGLE).join('')}]|(?:${words(OR.CORP_MARKS_WORD).join('|')}))`;
 const ORG_TOKEN = '[가-힣A-Za-z0-9&·]{2,20}';
 const W = '[가-힣A-Za-z0-9&·]';
@@ -110,6 +113,7 @@ export function createSession() {
     nextName: 0,
     nextOrg: 0,
     dict: [],               // parseDictionary().entries
+    ai: [],                 // AI가 찾은 회사·사람 [{ type: 'PS'|'OG', name, conf }]
   };
 }
 
@@ -285,7 +289,11 @@ function joinBrokenLines(text) {
   let out = '';
   const map = [];
   for (let i = 0; i < text.length; i++) {
-    if (text[i] === '\n' && isWordCh(text[i - 1]) && isWordCh(text[i + 1])) continue;
+    if (text[i] === '\n' && isWordCh(text[i - 1]) && isWordCh(text[i + 1])) {
+      // 영문 사이 줄바꿈은 띄어쓰기로, 한글 사이는 붙여 씀
+      if (/[A-Za-z]/.test(text[i - 1]) && /[A-Za-z]/.test(text[i + 1])) { map.push(i); out += ' '; }
+      continue;
+    }
     map.push(i); out += text[i];
   }
   return { out, map };
@@ -293,7 +301,7 @@ function joinBrokenLines(text) {
 
 // 회사명 위치: 글자 사이에 줄바꿈이 끼어 있어도 찾음
 function orgOccurrences(text, name) {
-  const re = new RegExp([...name].map(esc).join('\n?'), 'g');
+  const re = new RegExp([...name].map((c) => (/\s/.test(c) ? '\\s+' : esc(c))).join('\\n?'), 'g');
   const res = [];
   let m;
   while ((m = re.exec(text))) res.push({ start: m.index, end: m.index + m[0].length });
@@ -318,6 +326,14 @@ function detectOrgs(origText, origTaken) {
       const pos = m.index + m[0].indexOf(name);
       if (!taken(pos, pos + name.length)) push(name, pos);
     }
+  }
+  // 영문 회사명: Absolute Partners, Hanbit Capital
+  ENG_ORG_RE.lastIndex = 0;
+  let em;
+  while ((em = ENG_ORG_RE.exec(text))) {
+    const name = em[1].replace(/[.,\s]+$/, '');
+    if (/^(The|A|An|This|That|Our|Your|Its|Their|Each|Every|Any|All)\s/.test(name)) continue;
+    if (!taken(em.index, em.index + em[1].length)) found.push({ name, pos: em.index });
   }
   // 업종 꼬리: ○○증권, ○○자산운용
   const re = /[가-힣A-Za-z0-9&·]+/g;
@@ -369,6 +385,22 @@ export function analyze(text, session) {
 
   // 3) 회사 후보
   const orgFound = detectOrgs(text, taken);
+
+  // 3-1) AI가 찾은 회사·사람
+  for (const e of session.ai || []) {
+    if (e.type === 'OG') {
+      const n = stripJosa(e.name);
+      if (n.length < 2 || KEEP_ORGS.has(n) || NOT_ORGS.has(n) || session.orgRejected.has(n) || /^\d+$/.test(n)) continue;
+      const alsoPattern = orgFound.some((o) => o.name === n);   // 회사 모양 규칙에도 걸림
+      if (e.conf >= NO.orgAutoConf || (alsoPattern && e.conf >= NO.orgCandConf)) { if (!session.orgs.has(n)) addOrg(session, n, 'ai'); }
+      else if (e.conf >= NO.orgCandConf) orgFound.push({ name: n, pos: e.pos || 0 });
+    } else if (e.type === 'PS') {
+      const n = stripJosa(e.name);
+      if (!/^[가-힣]{2,4}$/.test(n) || STOP.has(n) || TITLES.includes(n) || session.rejected.has(n)) continue;
+      if (e.conf >= NO.personAutoConf && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
+      else if (e.conf >= NO.personCandConf) weak.push({ name: n, pos: e.pos || 0 });
+    }
+  }
 
   // 4) 확정 이름·회사 표시 (긴 것부터)
   const marks = [
