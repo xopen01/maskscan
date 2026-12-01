@@ -397,7 +397,8 @@ export function analyze(text, session) {
     } else if (e.type === 'PS') {
       const n = stripJosa(e.name);
       if (!/^[가-힣]{2,4}$/.test(n) || STOP.has(n) || TITLES.includes(n) || session.rejected.has(n)) continue;
-      if (e.conf >= NO.personAutoConf && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
+      const alsoRule = weak.some((w) => w.name === n);   // 규칙도 이름 후보로 봄(조사 붙은 이름 등)
+      if ((e.conf >= NO.personAutoConf || (alsoRule && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
       else if (e.conf >= NO.personCandConf) weak.push({ name: n, pos: e.pos || 0 });
     }
   }
