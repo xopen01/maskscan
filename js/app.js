@@ -455,12 +455,75 @@ function confirmIfCandidates(next) {
   if (state.nerBusy) { pop('AI가 아직 회사·이름·주소를 찾는 중입니다.\n잠시 후 다시 눌러 주세요.', [{ label: '확인', cls: 'primary' }]); return; }
   const n = state.edited === null ? state.result.candidates.length + state.result.orgCandidates.length : 0;
   if (!n) { next(); return; }
-  pop(`노란 후보 ${n}개가 아직 그대로 남아 있습니다.\n그대로 보낼까요?`, [
-    { label: '돌아가기' },
-    { label: '모두 치환 후 보내기', fn: () => { candAll(); next(); } },
-    { label: '그대로 보내기', cls: 'primary', fn: next },
-  ]);
+  openCandDialog(next);
 }
+
+// ---------- 노란 후보 정리창 ----------
+// 후보마다 [치환]/[그대로]를 고르고, 맨 위 버튼으로 한꺼번에 바꿈.
+// 처음 선택: 이름은 치환, 회사는 그대로(회사명은 남기는 경우가 많아서)
+let candJob = null;
+function openCandDialog(next) {
+  const plain = toPlain(state.result.segments);
+  const items = [
+    ...state.result.candidates.map((name) => ({ name, org: false, sub: true })),
+    ...state.result.orgCandidates.map((name) => ({ name, org: true, sub: false })),
+  ];
+  candJob = { items, next };
+  $('#cdlg-title').textContent = `노란 후보 ${items.length}개가 남아 있습니다.\n하나씩 고르거나 위 버튼으로 한꺼번에 정하세요.`;
+  const list = $('#cdlg-list');
+  list.replaceChildren();
+  for (const it of items) {
+    const li = document.createElement('li');
+    const w = document.createElement('div');
+    w.className = 'cdlg-word';
+    const b = document.createElement('b');
+    b.textContent = it.name;
+    if (it.org) b.className = 'org';
+    const kind = document.createElement('span');
+    kind.className = 'kind';
+    kind.textContent = it.org ? '회사' : '이름';
+    const ctx = document.createElement('span');
+    ctx.className = 'ctx';
+    ctx.textContent = contextOf(plain, it.name);
+    w.append(b, kind, ctx);
+    const seg = document.createElement('div');
+    seg.className = 'cdlg-seg';
+    const bOn = document.createElement('button');
+    bOn.type = 'button'; bOn.textContent = '치환';
+    const bOff = document.createElement('button');
+    bOff.type = 'button'; bOff.textContent = '그대로';
+    it.paint = () => { bOn.className = it.sub ? 'on sub' : ''; bOff.className = it.sub ? '' : 'on keep'; };
+    bOn.addEventListener('click', () => { it.sub = true; it.paint(); });
+    bOff.addEventListener('click', () => { it.sub = false; it.paint(); });
+    it.paint();
+    seg.append(bOn, bOff);
+    li.append(w, seg);
+    list.appendChild(li);
+  }
+  $('#cdlg').classList.remove('hidden');
+}
+// 후보가 처음 나온 자리 앞뒤 글자
+function contextOf(text, name) {
+  const t = text.replace(/\s+/g, ' ');
+  const j = t.indexOf(name);
+  if (j < 0) return '';
+  const a = Math.max(0, j - 14), z = Math.min(t.length, j + name.length + 14);
+  return (a > 0 ? '…' : '') + t.slice(a, z) + (z < t.length ? '…' : '');
+}
+function closeCandDialog() { $('#cdlg').classList.add('hidden'); }
+function applyCandDialog() {
+  if (!candJob) return;
+  for (const it of candJob.items) {
+    if (it.org) (it.sub ? addOrg(state.session, it.name, 'tap') : rejectOrg(state.session, it.name));
+    else (it.sub ? addName(state.session, it.name, 'tap') : rejectCandidate(state.session, it.name));
+  }
+  closeCandDialog();
+  renderReview();
+}
+$('#cdlg-all-on').addEventListener('click', () => { for (const it of candJob?.items || []) { it.sub = true; it.paint(); } });
+$('#cdlg-all-off').addEventListener('click', () => { for (const it of candJob?.items || []) { it.sub = false; it.paint(); } });
+$('#cdlg-close').addEventListener('click', () => { closeCandDialog(); candJob = null; });
+$('#cdlg-send').addEventListener('click', () => { const nx = candJob?.next; applyCandDialog(); candJob = null; nx && nx(); });
 
 async function copyOut() {
   const t = outputText();
@@ -517,6 +580,7 @@ function candAll() {
 
 // ---------- 전체 삭제 ----------
 function wipe() {
+  closeCandDialog(); candJob = null;
   for (const p of state.pages) URL.revokeObjectURL(p.url);
   state.pages.length = 0;
   state.session = newSession();

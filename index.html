@@ -107,6 +107,22 @@
   <p class="ver dict-ver"></p>
 </div>
 
+<!-- 노란 후보 정리창 (보내기 전) -->
+<div id="cdlg" class="cdlg hidden" role="dialog" aria-label="노란 후보 정리">
+  <div class="cdlg-head">
+    <p id="cdlg-title" class="cdlg-title"></p>
+    <button id="cdlg-close" class="cdlg-x" type="button" aria-label="닫기">✕</button>
+  </div>
+  <div class="cdlg-all">
+    <button id="cdlg-all-on" class="btn small" type="button">일괄 치환</button>
+    <button id="cdlg-all-off" class="btn small" type="button">일괄 그대로</button>
+  </div>
+  <ul id="cdlg-list" class="cdlg-list"></ul>
+  <div class="cdlg-btns">
+    <button id="cdlg-send" class="btn primary" type="button">적용하고 보내기</button>
+  </div>
+</div>
+
 <!-- 작은 선택창 -->
 <div id="pop" class="pop hidden" role="dialog">
   <p id="pop-text"></p>

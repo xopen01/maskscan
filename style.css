@@ -119,3 +119,26 @@ button { font: inherit; }
 /* 조명 버튼 */
 .torch { position: absolute; top: 10px; right: 10px; z-index: 3; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 18px; padding: 7px 14px; font-size: 14px; }
 .torch.on { background: #f5d547; color: #111; border-color: #f5d547; font-weight: 600; }
+
+/* 노란 후보 정리창 */
+.cdlg { position: fixed; left: 10px; right: 10px; bottom: 16px; z-index: 21; background: #fff; color: #111; border-radius: 14px; padding: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.4); max-height: 82vh; display: flex; flex-direction: column; }
+.cdlg-head { display: flex; align-items: flex-start; gap: 8px; }
+.cdlg-x { flex-shrink: 0; border: 0; background: none; color: #555; font-size: 22px; line-height: 1; padding: 2px 4px 8px 10px; cursor: pointer; }
+.cdlg-title { flex: 1; margin: 0 0 10px; font-size: 15px; white-space: pre-wrap; }
+.cdlg-all { display: flex; gap: 8px; margin-bottom: 8px; }
+.cdlg .btn { background: #f1f1f1; color: #111; border-color: #ddd; }
+.cdlg .btn.primary { background: #f5d547; border-color: #f5d547; }
+.cdlg-list { list-style: none; margin: 0 0 12px; padding: 0; overflow-y: auto; flex: 1; border-top: 1px solid #eee; }
+.cdlg-list li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #eee; }
+.cdlg-word { flex: 1; min-width: 0; }
+.cdlg-word b { display: inline-block; padding: 0 4px; border-radius: 3px; background: #ffe066; box-shadow: 0 0 0 1px #e0b800 inset; }
+.cdlg-word b.org { background: #ffd8a8; box-shadow: 0 0 0 1px #e8590c inset; }
+.cdlg-word .kind { font-size: 12px; color: #777; margin-left: 4px; }
+.cdlg-word .ctx { display: block; font-size: 12px; color: #666; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cdlg-seg { display: flex; flex-shrink: 0; }
+.cdlg-seg button { border: 1px solid #ccc; background: #fafafa; color: #555; padding: 7px 10px; font-size: 14px; cursor: pointer; }
+.cdlg-seg button:first-child { border-radius: 8px 0 0 8px; }
+.cdlg-seg button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+.cdlg-seg button.on.sub { background: #1971c2; border-color: #1971c2; color: #fff; font-weight: 600; }
+.cdlg-seg button.on.keep { background: #868e96; border-color: #868e96; color: #fff; font-weight: 600; }
+.cdlg-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
