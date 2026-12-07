@@ -599,7 +599,7 @@ function wipe() {
 
 // ---------- 새로고침(최신 버전 받기) ----------
 const APP_FILES = [
-  './', 'index.html', 'style.css', 'check.html', 'check.css',
+  './', 'index.html', 'style.css', 'check.html', 'check.css', 'manifest.webmanifest', 'sw.js',
   'js/app.js', 'js/camera.js', 'js/ocr.js', 'js/paddle.js', 'js/engine.js', 'js/mask.js', 'js/ner.js', 'js/wordpiece.js', 'js/check.js',
   'rules/names.js', 'rules/numbers.js', 'rules/orgs.js', 'rules/ocr.js', 'rules/ner.js', 'rules/version.js', 'rules/tests.js',
   'lib/tesseract.min.js', 'lib/ort/ort.wasm.min.js',
@@ -690,3 +690,6 @@ show('capture');
 // 인식 엔진은 미리 불러 둠(대기 시간 단축)
 setTimeout(() => initEngine().catch(() => {}).finally(() => { if (NER_ENABLED) initNer().catch(() => {}); }), 500);
 
+// ---------- 바탕화면 앱 설치 ----------
+// 서비스 워커는 설치 조건용(아무것도 저장하지 않음)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
