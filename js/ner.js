@@ -1,9 +1,20 @@
-// AI 회사·사람 이름 찾기(KoELECTRA-small 개체명 인식). 기기 안에서만 실행.
-import { NER_OPTIONS as N } from '../rules/ner.js';
+// AI 회사·사람 이름·주소 찾기. 기기 안에서만 실행.
+//  - ner: KoELECTRA-small 개체명 인식(회사·사람)
+//  - pii: KLUE-RoBERTa 개인정보 인식(사람·주소)
+import { NER_OPTIONS as N, PII_ENABLED } from '../rules/ner.js';
 import { loadVocab, tokenize } from './wordpiece.js';
 
 const abs = (p) => new URL(p, document.baseURI).href;
 let initPromise = null;
+
+async function loadModel(ort, name) {
+  const [sess, vocabText, labels] = await Promise.all([
+    ort.InferenceSession.create(abs(`models/${name}.onnx`), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }),
+    fetch(abs(`models/${name}_vocab.txt`)).then((r) => r.text()),
+    fetch(abs(`models/${name}_labels.json`)).then((r) => r.json()),
+  ]);
+  return { name, ort, sess, vocab: loadVocab(vocabText), labels };
+}
 
 export function initNer() {
   if (initPromise) return initPromise;
@@ -12,12 +23,12 @@ export function initNer() {
     if (!ort) throw new Error('AI 엔진 파일을 불러오지 못했습니다');
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = abs('lib/ort/');
-    const [sess, vocabText, labels] = await Promise.all([
-      ort.InferenceSession.create(abs('models/ner.onnx'), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }),
-      fetch(abs('models/ner_vocab.txt')).then((r) => r.text()),
-      fetch(abs('models/ner_labels.json')).then((r) => r.json()),
+    const [ner, pii] = await Promise.all([
+      loadModel(ort, 'ner'),
+      // 개인정보 모델은 실패해도 기존 모델만으로 계속
+      PII_ENABLED ? loadModel(ort, 'pii').catch((e) => { console.error(e); return null; }) : null,
     ]);
-    return { ort, sess, vocab: loadVocab(vocabText), labels };
+    return [ner, pii].filter(Boolean);
   })();
   initPromise.catch(() => { initPromise = null; });
   return initPromise;
@@ -46,11 +57,9 @@ async function runWindow(m, ids) {
   ids.forEach((id, i) => { inp[i + 1] = BigInt(id); });
   inp[n - 1] = BigInt(m.vocab.get('[SEP]'));
   const T = m.ort.Tensor;
-  const out = await m.sess.run({
-    input_ids: new T('int64', inp, [1, n]),
-    attention_mask: new T('int64', att, [1, n]),
-    token_type_ids: new T('int64', typ, [1, n]),
-  });
+  const feed = { input_ids: new T('int64', inp, [1, n]), attention_mask: new T('int64', att, [1, n]) };
+  if (m.sess.inputNames.includes('token_type_ids')) feed.token_type_ids = new T('int64', typ, [1, n]);
+  const out = await m.sess.run(feed);
   const lg = out.logits.data, C = m.labels.length;
   const res = [];
   for (let t = 1; t < n - 1; t++) {
@@ -63,14 +72,8 @@ async function runWindow(m, ids) {
   return res;
 }
 
-// 결과: [{ type: 'PS' | 'OG', name, conf }]  (같은 이름은 가장 높은 확신도 하나)
-export async function findEntities(text) {
-  const m = await initNer();
-  const { out, map } = joinLines(text);
-  const toks = tokenize(m.vocab, out);
-  if (!toks.length) return [];
-
-  // 길면 겹치게 나눠 읽기
+// 한 모델로 읽어 개체 구간 목록 만들기
+async function runModel(m, out, toks) {
   const preds = new Array(toks.length);
   const step = N.maxTokens - N.overlap;
   for (let s = 0; s < toks.length; s += step) {
@@ -98,17 +101,30 @@ export async function findEntities(text) {
     }
   });
   if (cur) ents.push(cur);
+  return ents;
+}
 
+// 결과: [{ type: 'PS' | 'OG' | 'AD', name, conf, pos, src: 'ner' | 'pii' }]
+//  (같은 모델·종류·이름은 가장 높은 확신도 하나)
+export async function findEntities(text) {
+  const models = await initNer();
+  const { out, map } = joinLines(text);
   const best = new Map();
-  for (const e of ents) {
-    if (e.type !== 'PS' && e.type !== 'OG') continue;
-    let end = e.end;
-    if (e.type === 'OG') while (end < out.length && /[가-힣A-Za-z0-9]/.test(out[end])) end++;   // 낱말 끝까지
-    const name = out.slice(e.start, end).trim();
-    if (name.length < 2) continue;
-    const conf = e.ps.reduce((a, b) => a + b, 0) / e.ps.length;
-    const k = e.type + ':' + name;
-    if (!best.has(k) || best.get(k).conf < conf) best.set(k, { type: e.type, name, conf, pos: map[e.start] });
+  for (const m of models) {
+    const toks = tokenize(m.vocab, out);
+    if (!toks.length) continue;
+    const want = m.name === 'pii' ? ['PS', 'AD'] : ['PS', 'OG'];
+    for (const e of await runModel(m, out, toks)) {
+      if (!want.includes(e.type)) continue;
+      let end = e.end;
+      if (e.type === 'OG') while (end < out.length && /[가-힣A-Za-z0-9]/.test(out[end])) end++;   // 낱말 끝까지
+      let name = out.slice(e.start, end).trim();
+      if (e.type === 'AD') name = name.replace(/[\s,.(]+$/, '');
+      if (name.length < 2) continue;
+      const conf = e.ps.reduce((a, b) => a + b, 0) / e.ps.length;
+      const k = m.name + ':' + e.type + ':' + name;
+      if (!best.has(k) || best.get(k).conf < conf) best.set(k, { type: e.type, name, conf, pos: map[e.start], src: m.name });
+    }
   }
   return [...best.values()];
 }

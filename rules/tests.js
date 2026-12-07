@@ -5,6 +5,7 @@
 //  - input: 원문 / expect: 치환 결과(노란 후보는 원문 그대로)
 //    cands: 노란 이름 후보로 떠야 하는 것 / orgCands: 노란 회사 후보로 떠야 하는 것
 //    dict: true 면 아래 TEST_DICTIONARY 를 적용
+//    ai: AI가 찾았다고 가정할 결과 [{ type: 'PS'|'OG'|'AD', name, conf, src: 'ner'|'pii' }]
 // ============================================================
 
 export const TEST_DICTIONARY = `
@@ -82,4 +83,19 @@ export const CASES = [
   { group: '단어장', dict: true, input: '다솜 증권 본사', expect: 'XX증권 본사', note: 'OCR 띄어쓰기' },
   { group: '단어장', dict: true, input: '미래전략센터 및 상품기획부 점검', expect: 'XX센터 및 XX부 점검' },
   { group: '단어장', dict: true, input: '누리캐피탈과 다솜증권 거래, 누리캐피탈 담당자', expect: '[회사A]과 XX증권 거래, [회사A] 담당자' },
+  // ---- AI 결과 반영 (AI 판단을 가정한 예문) ----
+  { group: 'AI 주소', input: '고객 주소: 서울특별시 마포구 월드컵북로 400, 3층', expect: '고객 주소: [주소1]',
+    ai: [{ type: 'AD', name: '서울특별시 마포구 월드컵북로 400, 3층', conf: 0.99, src: 'pii' }] },
+  { group: 'AI 주소', input: '거주지 부산광역시 해운대구\n센텀중앙로 79 및 부산광역시 해운대구 센텀중앙로 79', expect: '거주지 [주소1] 및 [주소1]',
+    ai: [{ type: 'AD', name: '부산광역시 해운대구 센텀중앙로 79', conf: 0.98, src: 'pii' }], note: '줄바꿈으로 갈라진 주소, 같은 주소는 같은 기호' },
+  { group: 'AI 주소', input: '서울특별시 소재 지점', expect: '서울특별시 소재 지점',
+    ai: [{ type: 'AD', name: '서울특별시', conf: 0.95, src: 'pii' }], note: '번지 없는 지역 이름만은 그대로' },
+  { group: 'AI 이름', input: '마현서 진술 및 금은솔 진술을 비교', expect: '[성명A] 진술 및 금은솔 진술을 비교', cands: ['금은솔'],
+    ai: [{ type: 'PS', name: '마현서', conf: 0.95, src: 'ner' }, { type: 'PS', name: '금은솔', conf: 0.96, src: 'pii' }], note: '개인정보 AI 혼자 찾은 이름은 노란 후보' },
+  { group: 'AI 이름', input: '마현서가 금은솔에게 메신저로 지시하였다.', expect: '[성명A]가 [성명B]에게 메신저로 지시하였다.',
+    ai: [{ type: 'PS', name: '마현서', conf: 0.95, src: 'ner' }, { type: 'PS', name: '금은솔', conf: 0.96, src: 'pii' }], note: '조사 붙은 이름 규칙 + AI → 자동' },
+  { group: 'AI 이름', input: '석지오 외 2명이 참석', expect: '[성명A] 외 2명이 참석',
+    ai: [{ type: 'PS', name: '석지오', conf: 0.7, src: 'ner' }, { type: 'PS', name: '석지오', conf: 0.93, src: 'pii' }], note: '두 AI가 같이 찾으면 자동' },
+  { group: 'AI 오탐 방지', input: '전단채 편입 시 서명란 공란 확인', expect: '전단채 편입 시 서명란 공란 확인',
+    ai: [{ type: 'PS', name: '전단채', conf: 0.87, src: 'pii' }, { type: 'PS', name: '서명란', conf: 0.87, src: 'pii' }] },
 ];

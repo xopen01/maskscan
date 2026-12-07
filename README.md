@@ -9,7 +9,9 @@
 - 글자가 아닌 부분(테두리·쪽번호·손글씨 등)에서 나온 확신도 낮은 줄은 자동으로 빼고, 검토 화면에서 되살릴 수 있습니다.
 - 페이지 보안 정책(CSP)으로 같은 사이트 외의 주소에는 접속할 수 없습니다.
 - 치환 대상: 주민·외국인등록번호, 계좌번호, 카드번호, 전화번호, 성명, 회사명
-- 회사·사람 이름은 규칙(호칭·법인 표시·업종 꼬리)과 AI 개체명 인식(KoELECTRA-small, 기기 안에서 실행)을 함께 사용합니다.
+- 회사·사람 이름은 규칙(호칭·법인 표시·업종 꼬리)과 AI 두 개를 함께 사용합니다(모두 기기 안에서 실행).
+  - 일반 개체명 AI(KoELECTRA-small): 회사·사람
+  - 개인정보 AI(KLUE-RoBERTa-small): 사람·주소. 주소는 번지가 있는 것만 `[주소1]`로 자동 치환합니다.
 - 특정 회사·부서명은 앱의 [단어장]에 입력합니다. 단어장은 해당 기기의 브라우저에만 보관됩니다.
 - 페이지를 닫으면 모든 데이터가 사라집니다.
 
@@ -34,7 +36,7 @@
 | `rules/version.js` | 규칙 버전 |
 | `check.html` | 규칙 점검 페이지(예문 통과/실패 표시) |
 | `lib/` | tesseract.js 5.1.1, tesseract.js-core 5.1.1 (Apache-2.0), onnxruntime-web 1.31.1 (MIT) |
-| `models/` | PP-OCRv5_mobile_det, korean_PP-OCRv5_mobile_rec (Apache-2.0, ONNX 변환본), KoELECTRA-small-v3-modu-ner (Leo97, 출처 고지 — `models/README.txt`) |
+| `models/` | PP-OCRv5_mobile_det, korean_PP-OCRv5_mobile_rec (Apache-2.0, ONNX 변환본), KoELECTRA-small-v3-modu-ner (Leo97), klue-roberta-small-ner-identified (vitus9988) — 출처 고지 `models/README.txt` |
 | `lang/kor.traineddata.gz`, `lang/eng.traineddata.gz` | 한국어·영어 인식 데이터(tessdata_best int, Apache-2.0) |
 
 ## 규칙 수정 방법

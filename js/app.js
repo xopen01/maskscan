@@ -289,7 +289,7 @@ function renderReview() {
   const parts = [];
   if (nc) parts.push(`이름 후보 ${nc}`);
   if (oc) parts.push(`회사 후보 ${oc}`);
-  $('#cand-info').textContent = editing ? '' : (state.nerBusy ? 'AI가 회사·이름 찾는 중… ' : '') + (parts.length ? parts.join(' · ') : '후보 없음');
+  $('#cand-info').textContent = editing ? '' : (state.nerBusy ? 'AI가 회사·이름·주소 찾는 중… ' : '') + (parts.length ? parts.join(' · ') : '후보 없음');
   const nc2 = nc + oc;
   $('#btn-cand-all').classList.toggle('hidden', editing || !nc2);
   const removed = removedLines();
@@ -322,7 +322,7 @@ function ensureNer(text) {
   const job = { text };
   nerJob = job;
   state.nerBusy = true;
-  $('#cand-info').textContent = 'AI가 회사·이름 찾는 중… ' + $('#cand-info').textContent;
+  $('#cand-info').textContent = 'AI가 회사·이름·주소 찾는 중… ' + $('#cand-info').textContent;
   findEntities(text)
     .then((ents) => { if (nerJob === job) { state.session.ai = ents; state.session.aiText = text; } })
     .catch((e) => { console.error(e); if (nerJob === job) state.session.aiText = text; })
@@ -452,7 +452,7 @@ function closeEditorIfOpen() {
 // ---------- ④ 내보내기 ----------
 function confirmIfCandidates(next) {
   closeEditorIfOpen();
-  if (state.nerBusy) { pop('AI가 아직 회사·이름을 찾는 중입니다.\n잠시 후 다시 눌러 주세요.', [{ label: '확인', cls: 'primary' }]); return; }
+  if (state.nerBusy) { pop('AI가 아직 회사·이름·주소를 찾는 중입니다.\n잠시 후 다시 눌러 주세요.', [{ label: '확인', cls: 'primary' }]); return; }
   const n = state.edited === null ? state.result.candidates.length + state.result.orgCandidates.length : 0;
   if (!n) { next(); return; }
   pop(`노란 후보 ${n}개가 아직 그대로 남아 있습니다.\n그대로 보낼까요?`, [

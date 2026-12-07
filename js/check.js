@@ -16,6 +16,7 @@ for (const c of CASES) {
   try {
     const s = createSession();
     if (c.dict) s.dict = dict;
+    if (c.ai) s.ai = c.ai;
     const r = analyze(c.input, s);
     out = toPlain(r.segments);
     cands = r.candidates;

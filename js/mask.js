@@ -207,6 +207,27 @@ function findPii(text, session, taken) {
   return spans;
 }
 
+// ---------- 주소 ----------
+// 개인정보 AI가 주소라고 본 구간. 숫자가 들어 있고 충분히 긴 것만 (도시 이름만 있는 경우 제외)
+function findAddresses(text, session, taken) {
+  const spans = [];
+  for (const e of session.ai || []) {
+    if (e.type !== 'AD' || e.conf < NO.addrAutoConf) continue;
+    const a = e.name.replace(/\s+/g, '');
+    if (a.length < NO.addrMinLen || !/\d/.test(a)) continue;
+    const key = 'addr:' + a;
+    if (session.ignoredPii.has(key)) continue;
+    const re = new RegExp([...a].map(esc).join('\\s*'), 'g');   // 줄바꿈·띄어쓰기가 달라도 찾기
+    let m;
+    while ((m = re.exec(text))) {
+      const st = m.index, en = st + m[0].length;
+      if (taken(st, en) || spans.some((x) => st < x.end && en > x.start)) continue;
+      spans.push({ start: st, end: en, t: 'pii', kind: 'addr', key });
+    }
+  }
+  return spans;
+}
+
 // ---------- 이름 ----------
 function hangulRuns(text) {
   const runs = [];
@@ -452,6 +473,8 @@ export function analyze(text, session) {
 
   // 1) 번호
   const pii = findPii(text, session, taken);
+  // 1-1) 주소 (개인정보 AI가 찾은 것)
+  pii.push(...findAddresses(text, session, (x, y) => taken(x, y) || pii.some((p) => x < p.end && y > p.start)));
   spans.push(...pii);
 
   // 2) 이름 판정
@@ -482,8 +505,11 @@ export function analyze(text, session) {
       const n = stripJosa(e.name);
       if (!/^[가-힣]{2,4}$/.test(n) || STOP.has(n) || TITLES.includes(n) || session.rejected.has(n)) continue;
       const alsoRule = weak.some((w) => w.name === n);   // 규칙도 이름 후보로 봄(조사 붙은 이름 등)
-      const strongAi = e.conf >= NO.personAutoConf && n.length >= 3;   // 두 글자는 일반 단어와 헷갈려 AI 단독 자동 치환 안 함
-      if ((strongAi || (alsoRule && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
+      // 다른 AI도 같은 이름을 찾음 (세 글자 이상만: 두 글자는 일반 단어와 헷갈림)
+      const alsoOther = n.length >= 3 && session.ai.some((x) => x.type === 'PS' && (x.src || 'ner') !== (e.src || 'ner') && x.conf >= NO.personCandConf && stripJosa(x.name) === n);
+      const aloneOk = (NO.personAloneAuto || {})[e.src || 'ner'] !== false;
+      const strongAi = aloneOk && e.conf >= NO.personAutoConf && n.length >= 3;   // 두 글자는 일반 단어와 헷갈려 AI 단독 자동 치환 안 함
+      if ((strongAi || ((alsoRule || alsoOther) && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
       else if (e.conf >= NO.personCandConf) weak.push({ name: n, pos: e.pos || 0 });
     }
   }

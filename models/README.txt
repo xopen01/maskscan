@@ -4,3 +4,7 @@ ner.onnx — KoELECTRA-small-v3-modu-ner (제작: Leo97, https://huggingface.co/
   기반 모델 monologg/koelectra-small-v3-discriminator, 학습 데이터 국립국어원 모두의 말뭉치(개체명 분석 말뭉치 2021).
   제작자 안내에 따라 출처를 고지하여 사용. safetensors 가중치를 ONNX(opset 14)로 변환 후 int8 동적 양자화.
 ner_vocab.txt, ner_labels.json — 위 모델의 어휘 사전과 태그 목록.
+pii.onnx — klue-roberta-small-ner-identified (제작: vitus9988, https://huggingface.co/vitus9988/klue-roberta-small-ner-identified)
+  개인정보(사람 이름·주소·번호 등) 인식용으로 학습된 KLUE-RoBERTa 모델. 출처를 고지하여 사용.
+  safetensors 가중치를 ONNX(opset 14)로 변환 후 int8 동적 양자화. 앱에서는 사람 이름(PS)·주소(AD)만 사용.
+pii_vocab.txt, pii_labels.json — 위 모델의 어휘 사전과 태그 목록.

@@ -14,6 +14,7 @@ export const KINDS = {
   card:  { label: '카드',     numbered: true,  title: '카드번호' },
   phone: { label: '전화',     numbered: true,  title: '전화번호' },
   acct:  { label: '계좌',     numbered: true,  title: '계좌번호' },
+  addr:  { label: '주소',     numbered: true,  title: '주소' },   // 규칙 없음: 개인정보 AI가 찾음(rules/ner.js)
 };
 
 // 정규식 조각
