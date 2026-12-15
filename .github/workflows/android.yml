@@ -27,7 +27,13 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        # 내려받기 서버가 가끔 '요청 많음(429)'으로 막아서 최대 3번 시도
+        run: |
+          for i in 1 2 3; do
+            gradle assembleRelease --no-daemon --stacktrace && exit 0
+            echo "재시도 $i"; sleep $((i * 60))
+          done
+          exit 1
       - name: 이름 정리
         run: |
           VER=$(grep -oE "'v[0-9]+\.[0-9]+'" rules/version.js | tr -d "'")
