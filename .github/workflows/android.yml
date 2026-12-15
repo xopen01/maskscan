@@ -18,15 +18,22 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
-      - name: 서명키 준비(있으면)
-        env: { KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}' }
+      - name: 서명키 준비
+        env: { KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}', KSP: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
         run: |
-          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"; echo "서명키 사용"; else echo "서명키 없음 → 디버그 키"; fi
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE_PASSWORD=$KSP" >> "$GITHUB_ENV"; echo "고정 서명키 사용"
+          else
+            # 고정 서명키가 아직 없으면 이번 빌드용 임시 키(업데이트 때는 지우고 다시 설치해야 함)
+            P=$(openssl rand -hex 16); echo "::add-mask::$P"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -alias maskscan -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=maskscan" -storepass "$P" -keypass "$P" -noprompt
+            echo "ANDROID_KEYSTORE_PASSWORD=$P" >> "$GITHUB_ENV"; echo "임시 서명키 사용"
+          fi
+          echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: APK 빌드
         working-directory: android
         env:
           BUILD_NUMBER: ${{ github.run_number }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         # 내려받기 서버가 가끔 '요청 많음(429)'으로 막아서 최대 3번 시도
         run: |
           for i in 1 2 3; do
