@@ -1,0 +1,40 @@
+# 금융 말뭉치 AI(KF-DeBERTa)에 사람·회사·주소 찾기 학습 → ONNX int8 → model-fin 브랜치에 결과 저장
+name: train-ner
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['train/**', '.github/workflows/train-ner.yml']
+concurrency: { group: train-ner, cancel-in-progress: true }
+permissions: { contents: write }
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    defaults: { run: { working-directory: train } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: 설치
+        run: |
+          pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet transformers==4.46.3 datasets==2.21.0 accelerate==1.1.1 onnx==1.17.0 onnxruntime==1.20.1 sentencepiece protobuf
+          nproc; free -g
+      - name: 교재 만들기
+        run: |
+          mkdir -p data
+          python gen_finance.py data/syn_train.jsonl 12000 1
+          python gen_finance.py data/syn_test.jsonl 800 7 test
+      - name: 사전 점검(소량)
+        run: SMOKE=1 TRAIN_MINUTES=3 EPOCHS=1 OUT_DIR=out_smoke python train_ner.py
+      - name: 학습
+        run: TRAIN_MINUTES=230 EPOCHS=3 OUT_DIR=out python train_ner.py
+      - name: 결과를 model-fin 브랜치에 저장
+        run: |
+          cd out
+          split -b 90m -d ner_fin.onnx ner_fin.onnx.part && rm ner_fin.onnx
+          sha256sum ner_fin.onnx.part* > parts.sha256
+          git init -q -b model-fin && git add -A
+          git -c user.name=train-bot -c user.email=train-bot@users.noreply.github.com commit -q -m "학습 결과 ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" model-fin
