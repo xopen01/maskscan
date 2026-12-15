@@ -33,6 +33,10 @@ function newSession() {
 }
 state.session = newSession();
 
+// ---------- 안드로이드 앱 ----------
+// 앱 안에서 열리면 촬영·공유·복사를 앱 기능으로 처리 (고화질 카메라, 기본 공유창)
+const NATIVE = window.MaskScanAndroid || null;
+
 // ---------- 화면 전환 ----------
 function show(step) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 's-' + step));
@@ -70,6 +74,14 @@ function hidePop() { $('#pop').classList.add('hidden'); }
 // ---------- ① 촬영 ----------
 async function openCamera() {
   const msg = $('#cam-msg');
+  if (NATIVE) {
+    msg.classList.remove('hidden');
+    $('#cam-msg-text').textContent = state.pages.length
+      ? `${state.pages.length}장 찍었어요. 더 찍으려면 아래 버튼이나 셔터를 누르세요.`
+      : '셔터를 누르면 고화질 카메라가 열려요.';
+    $('#btn-cam').textContent = '카메라 열기';
+    return;
+  }
   if (cameraOn()) return;
   msg.classList.remove('hidden');
   $('#cam-msg-text').textContent = '카메라를 켜는 중…';
@@ -116,6 +128,7 @@ async function toggleTorch() {
 // 연속 촬영: 누른 횟수만큼 순서대로 처리
 let queue = 0, busy = false;
 function shoot() {
+  if (NATIVE) { NATIVE.openCamera(state.mode); return; }
   queue++;
   const f = $('#flash');
   f.classList.add('go');
@@ -142,6 +155,33 @@ async function drain() {
   $('#viewer-hint').textContent = '';
   renderThumbs();
 }
+
+// 앱 카메라에서 돌아옴: 메모리에 있는 사진을 한 장씩 받아 옴(받는 즉시 앱 쪽에서는 지워짐)
+window.__nativeShots = async (ids) => {
+  for (const id of ids || []) {
+    try {
+      const r = await fetch('capture/' + encodeURIComponent(id), { cache: 'no-store' });
+      if (!r.ok) continue;
+      const blob = await r.blob();
+      state.pages.push({ id: ++pageSeq, blob, url: URL.createObjectURL(blob), mode: state.mode, lines: null, blurry: false });
+    } catch { /* 건너뜀 */ }
+  }
+  renderThumbs();
+  openCamera();
+};
+
+// 뒤로 가기(앱): 창 닫기 → 앞 단계 → 나갈지 묻기. true 를 돌려주면 앱이 닫히지 않음
+window.__androidBack = () => {
+  if (!$('#cdlg').classList.contains('hidden')) { closeCandDialog(); candJob = null; return true; }
+  if (!$('#pop').classList.contains('hidden')) { hidePop(); return true; }
+  if (!$('#dict').classList.contains('hidden')) { closeDict(); return true; }
+  if (!$('#s-capture').classList.contains('on')) { closeEditorIfOpen(); show('capture'); return true; }
+  if (state.pages.length) {
+    pop('앱을 닫으면 찍은 사진과 결과가 모두 지워집니다.', [{ label: '취소' }, { label: '닫기', cls: 'danger', fn: () => NATIVE?.exit() }]);
+    return true;
+  }
+  return false;
+};
 
 // 미리보기 테두리: 선명하면 초록, 흐리거나 흔들리면 노랑
 setMeterListener((m) => {
@@ -527,6 +567,7 @@ $('#cdlg-send').addEventListener('click', () => { const nx = candJob?.next; appl
 
 async function copyOut() {
   const t = outputText();
+  if (NATIVE) { NATIVE.copy(t); toast('복사했습니다'); return; }
   try {
     await navigator.clipboard.writeText(t);
     toast('복사했습니다');
@@ -554,6 +595,7 @@ function browserName() {
 
 async function shareOut() {
   const t = outputText();
+  if (NATIVE) { NATIVE.share(t); return; }
   if (!navigator.share) {
     await copyOut();
     const b = browserName();
@@ -645,6 +687,7 @@ function saveDict() {
 }
 async function exportDict() {
   const t = $('#dict-text').value;
+  if (NATIVE) { NATIVE.copy(t); toast('단어장을 복사했습니다'); return; }
   try { await navigator.clipboard.writeText(t); toast('단어장을 복사했습니다'); } catch { toast('복사 실패'); }
 }
 function clearDict() {
@@ -657,7 +700,7 @@ function clearDict() {
 // ---------- 연결 ----------
 document.querySelectorAll('.mode button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 $('#btn-shutter').addEventListener('click', shoot);
-$('#btn-cam').addEventListener('click', openCamera);
+$('#btn-cam').addEventListener('click', () => (NATIVE ? NATIVE.openCamera(state.mode) : openCamera()));
 $('#btn-torch').addEventListener('click', toggleTorch);
 $('#btn-to-ocr').addEventListener('click', runOcr);
 $('#btn-more').addEventListener('click', () => { closeEditorIfOpen(); show('capture'); });
@@ -674,7 +717,11 @@ $('#dict-save').addEventListener('click', saveDict);
 $('#dict-close').addEventListener('click', closeDict);
 $('#dict-export').addEventListener('click', exportDict);
 $('#dict-clear').addEventListener('click', clearDict);
-document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${RULES_VERSION} (${RULES_DATE}) · ${engineName()}`; });
+document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${RULES_VERSION} (${RULES_DATE}) · ${engineName()}${NATIVE ? ' · 앱' : ''}`; });
+if (NATIVE) {
+  document.body.classList.add('native');
+  $('#btn-reload').classList.add('hidden');   // 앱은 새 버전을 앱 파일로 받음
+}
 $('#rv-text').addEventListener('click', onReviewTap);
 $('#btn-pick').addEventListener('pointerdown', (e) => e.preventDefault());
 $('#btn-pick').addEventListener('click', pickName);
@@ -692,4 +739,4 @@ setTimeout(() => initEngine().catch(() => {}).finally(() => { if (NER_ENABLED) i
 
 // ---------- 바탕화면 앱 설치 ----------
 // 서비스 워커는 설치 조건용(아무것도 저장하지 않음)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

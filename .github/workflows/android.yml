@@ -1,0 +1,45 @@
+# 안드로이드 앱(APK) 만들기 → GitHub 릴리스에 올림
+# 내려받기: https://github.com/xopen01/maskscan/releases/latest/download/maskscan.apk
+name: android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', 'js/**', 'rules/**', 'lib/**', 'lang/**', 'models/**', 'icons/**', 'index.html', 'style.css', '.github/workflows/android.yml']
+concurrency: { group: android, cancel-in-progress: true }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: 서명키 준비(있으면)
+        env: { KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}' }
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"; echo "서명키 사용"; else echo "서명키 없음 → 디버그 키"; fi
+      - name: APK 빌드
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: 이름 정리
+        run: |
+          VER=$(grep -oE "'v[0-9]+\.[0-9]+'" rules/version.js | tr -d "'")
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          cp android/app/build/outputs/apk/release/app-release.apk maskscan.apk
+          ls -la maskscan.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-${{ env.VER }}-b${{ github.run_number }}
+          name: 마스크스캔 앱 ${{ env.VER }} (빌드 ${{ github.run_number }})
+          body: |
+            안드로이드 앱. 폰에서 maskscan.apk 를 내려받아 설치하세요.
+            인터넷 권한 없음 · 카메라 권한만 사용 · 사진은 메모리에만 보관
+          files: maskscan.apk
+          make_latest: true

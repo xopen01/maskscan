@@ -1,0 +1,77 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// 앱 버전: 웹 규칙 버전(rules/version.js)에서 가져옴
+val webVersion = Regex("'v(\\d+)\\.(\\d+)'").find(rootProject.file("../rules/version.js").readText())
+val vMajor = webVersion?.groupValues?.get(1)?.toInt() ?: 1
+val vMinor = webVersion?.groupValues?.get(2)?.toInt() ?: 0
+
+android {
+    namespace = "io.github.xopen01.maskscan"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "io.github.xopen01.maskscan"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: (vMajor * 1000 + vMinor)
+        versionName = "v$vMajor.$vMinor"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ks = System.getenv("ANDROID_KEYSTORE")
+            if (ks != null && file(ks).exists()) {
+                storeFile = file(ks)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "maskscan"
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            } else {
+                // 서명키가 없으면 디버그 키로 서명(업데이트 시 지우고 다시 설치해야 함)
+                initWith(getByName("debug"))
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    lint { checkReleaseBuilds = false; abortOnError = false }
+
+    // 이미 압축된 모델·엔진 파일은 다시 압축하지 않음(읽기 속도)
+    androidResources { noCompress += listOf("onnx", "wasm", "traineddata") }
+
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/webassets"))
+}
+
+// 웹앱 파일(저장소 맨 위)을 앱 안 assets/web 으로 복사 — 화면·규칙·AI 모델을 한 곳에서 관리
+val copyWeb by tasks.registering(Sync::class) {
+    from(rootProject.file("..")) {
+        include("index.html", "style.css", "check.html", "check.css")
+        include("js/**", "rules/**", "lib/**", "lang/**", "models/**", "icons/**")
+    }
+    into(layout.buildDirectory.dir("generated/webassets/web"))
+}
+tasks.named("preBuild") { dependsOn(copyWeb) }
+
+dependencies {
+    val camerax = "1.4.1"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+}

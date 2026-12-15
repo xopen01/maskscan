@@ -147,3 +147,6 @@ button { font: inherit; }
 .cdlg-seg button.on.sub { background: #1971c2; border-color: #1971c2; color: #fff; font-weight: 600; }
 .cdlg-seg button.on.keep { background: #868e96; border-color: #868e96; color: #fff; font-weight: 600; }
 .cdlg-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* 안드로이드 앱: 촬영은 앱 카메라가 하므로 브라우저 미리보기·조명 숨김 */
+body.native #video, body.native .frame, body.native #viewer-hint, body.native #btn-torch { display: none; }
