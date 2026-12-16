@@ -1,0 +1,18 @@
+# 일회성 점검: 구글 문서 스캐너 라이브러리에 들어 있는 설정 항목 확인
+name: inspect
+on: { workflow_dispatch: {} }
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          for v in 16.0.0 16.0.0-beta1; do
+            curl -sfL -o ds.aar "https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-mlkit-document-scanner/$v/play-services-mlkit-document-scanner-$v.aar" && break
+          done
+          ls -la ds.aar; unzip -o -q ds.aar classes.jar
+          unzip -l classes.jar | grep -i documentscanner | head -40
+          for c in GmsDocumentScannerOptions 'GmsDocumentScannerOptions$Builder' 'GmsDocumentScannerOptions$CaptureMode'; do
+            echo "=== $c"; javap -classpath classes.jar -constants "com.google.mlkit.vision.documentscanner.$c" || true
+          done
