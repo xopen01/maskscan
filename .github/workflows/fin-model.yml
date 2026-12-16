@@ -20,6 +20,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
       - name: 조각 합치기·릴리스
         env:
           GH_TOKEN: '${{ github.token }}'
@@ -32,7 +34,7 @@ jobs:
           cat ner_fin.onnx.part* > fin.onnx && cp tok_vocab.txt fin_vocab.txt && cp ner_fin_labels.json fin_labels.json
           H=$(sha256sum fin.onnx | cut -c1-12); TAG="ai-fin-$H"
           # 앱 본체(ONNX Runtime 안드로이드 1.28.0)용으로 미리 최적화한 fin.ort — 앱의 엔진 버전과 같은 버전으로 변환
-          pip install -q onnxruntime==1.28.0
+          pip install -q onnxruntime==1.28.0 onnx
           python3 -m onnxruntime.tools.convert_onnx_models_to_ort fin.onnx --optimization_style Fixed --target_platform arm
           rm -f fin.required_operators.config
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
