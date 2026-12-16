@@ -26,14 +26,17 @@ object FinModel {
     @Volatile var loading = false
 
     /** 금융 AI는 화면 안에서 약 1.3GB 메모리를 씀 → 메모리 6GB 미만 폰과, 불러오다 화면이 죽었던 폰은 일반 AI로 */
-    private const val MIN_RAM = 5_000_000_000L
+    private const val MIN_RAM_WEB = 5_000_000_000L      // 화면 안에서 돌릴 때(약 1.3GB)
+    private const val MIN_RAM_NATIVE = 2_500_000_000L   // 앱 본체에서 돌릴 때(약 0.4GB)
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("fin", Context.MODE_PRIVATE)
     fun markTooHeavy(ctx: Context) = prefs(ctx).edit().putBoolean("tooHeavy", true).apply()
     fun isTooHeavy(ctx: Context) = prefs(ctx).getBoolean("tooHeavy", false)
     fun totalRam(ctx: Context): Long = try {
         ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
     } catch (e: Exception) { 0L }
-    fun deviceOk(ctx: Context) = !isTooHeavy(ctx) && totalRam(ctx) >= MIN_RAM
+    fun deviceOk(ctx: Context) =
+        if (isNative(ctx)) totalRam(ctx) >= MIN_RAM_NATIVE
+        else !isTooHeavy(ctx) && totalRam(ctx) >= MIN_RAM_WEB
 
     fun dir(ctx: Context) = File(ctx.filesDir, "models")
 
@@ -46,9 +49,12 @@ object FinModel {
     /** 이번 금융 AI에서 바뀐 점(안내서의 notes) */
     fun notes(ctx: Context): String = manifestJson(ctx)?.optString("notes", "") ?: ""
 
+    /** 안내서에 앱 본체용 목록(native: fin.ort)이 있으면 앱 본체에서 돌림 */
+    fun isNative(ctx: Context): Boolean = manifestJson(ctx)?.has("native") == true
+
     fun manifest(ctx: Context): List<Entry>? = try {
         val j = manifestJson(ctx)!!
-        val arr = j.getJSONArray("files")
+        val arr = if (j.has("native")) j.getJSONArray("native") else j.getJSONArray("files")
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
             Entry(o.getString("name"), o.getString("url"), o.getString("sha256"), o.getLong("size"))
@@ -93,7 +99,7 @@ object FinModel {
         }
         val hasOld = File(dir(ctx), "fin.onnx").exists() && st == "missing"
         return JSONObject().put("state", st).put("pct", pct).put("mb", totalMb(ctx)).put("update", hasOld).put("usable", isUsable(ctx))
-            .put("metered", isMetered(ctx)).put("msg", message).put("notes", notes(ctx)).toString()
+            .put("metered", isMetered(ctx)).put("msg", message).put("notes", notes(ctx)).put("native", isNative(ctx)).toString()
     }
 
     /** 내려받기 시작(이미 받는 중이면 무시). 진행 상황은 onUpdate 로 알림 */
@@ -102,6 +108,7 @@ object FinModel {
         if (state == "downloading") return
         val m = manifest(ctx) ?: return
         state = "downloading"; pct = 0; message = ""
+        FinNative.close()
         val app = ctx.applicationContext
         thread = Thread {
             try {

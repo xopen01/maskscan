@@ -17,6 +17,37 @@ async function loadModel(ort, name) {
   return { name, ort, sess, vocab: loadVocab(vocabText), labels };
 }
 
+// 금융 AI를 앱 본체에서 돌리기(새 앱): 화면은 낱말 조각 번호만 넘기고 점수만 받음 → 메모리 적게 씀
+let finReq = 0;
+const finWait = new Map();
+window.__finNative = (id, err, b64) => {
+  const w = finWait.get(id); if (!w) return;
+  finWait.delete(id);
+  if (err) { w.reject(new Error(err)); return; }
+  if (b64 == null) { w.resolve(null); return; }
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  w.resolve(new Float32Array(u8.buffer));
+};
+function finCall(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    const id = ++finReq;
+    finWait.set(id, { resolve, reject });
+    window.MaskScanAndroid[fn](id, ...args);
+  });
+}
+function finStatusJson() { try { return JSON.parse(window.MaskScanAndroid.finStatus()); } catch { return {}; } }
+function finNativeOk() { return !!window.MaskScanAndroid?.finRun && finStatusJson().native; }
+
+async function loadNativeFin(ort) {
+  const [vocabText, labels] = await Promise.all([
+    fetch(abs('models/fin_vocab.txt')).then((r) => { if (!r.ok) throw new Error('fin_vocab'); return r.text(); }),
+    fetch(abs('models/fin_labels.json')).then((r) => r.json()),
+    finCall('finLoad'),
+  ]);
+  return { name: 'fin', native: true, ort, vocab: loadVocab(vocabText), labels };
+}
+
 function finReady() {
   // 새 버전을 받기 전에도 예전 금융 AI가 온전히 있으면 그것을 씀
   try { const st = JSON.parse(window.MaskScanAndroid.finStatus()); return st.state === 'ready' || !!st.usable; } catch { return false; }
@@ -38,7 +69,9 @@ export function initNer() {
     // (금융 AI는 처음 실행 때 내려받음. 아직 없으면 앱에 들어 있는 일반 AI로)
     if (FIN_ENABLED && window.MaskScanAndroid && finReady()) {
       // 불러오는 동안 앱에 알림: 이때 메모리 부족으로 화면이 죽으면 앱이 이 폰에선 금융 AI를 끔
-      try { window.MaskScanAndroid.finLoading?.(true); return [await loadModel(ort, 'fin')]; }
+      if (finNativeOk()) {
+        try { return [await loadNativeFin(ort)]; } catch (e) { console.error('금융 AI(앱) 불러오기 실패', e); }
+      } else try { window.MaskScanAndroid.finLoading?.(true); return [await loadModel(ort, 'fin')]; }
       catch (e) { console.error('금융 AI 불러오기 실패', e); }
       finally { window.MaskScanAndroid.finLoading?.(false); }
     }
@@ -75,11 +108,16 @@ async function runWindow(m, ids) {
   inp[0] = BigInt(m.vocab.get('[CLS]'));
   ids.forEach((id, i) => { inp[i + 1] = BigInt(id); });
   inp[n - 1] = BigInt(m.vocab.get('[SEP]'));
-  const T = m.ort.Tensor;
-  const feed = { input_ids: new T('int64', inp, [1, n]), attention_mask: new T('int64', att, [1, n]) };
-  if (m.sess.inputNames.includes('token_type_ids')) feed.token_type_ids = new T('int64', typ, [1, n]);
-  const out = await m.sess.run(feed);
-  const lg = out.logits.data, C = m.labels.length;
+  let lg;
+  if (m.native) lg = await finCall('finRun', Array.from(inp, (x) => Number(x)).join(','));
+  else {
+    const T = m.ort.Tensor;
+    const feed = { input_ids: new T('int64', inp, [1, n]), attention_mask: new T('int64', att, [1, n]) };
+    if (m.sess.inputNames.includes('token_type_ids')) feed.token_type_ids = new T('int64', typ, [1, n]);
+    const out = await m.sess.run(feed);
+    lg = out.logits.data;
+  }
+  const C = m.labels.length;
   const res = [];
   for (let t = 1; t < n - 1; t++) {
     let bi = 0, bv = -Infinity, sum = 0;

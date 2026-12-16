@@ -16,7 +16,7 @@ permissions: { contents: write, actions: write }
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, fetch-depth: 0 }
@@ -31,17 +31,23 @@ jobs:
           cd .fin-model && sha256sum -c parts.sha256
           cat ner_fin.onnx.part* > fin.onnx && cp tok_vocab.txt fin_vocab.txt && cp ner_fin_labels.json fin_labels.json
           H=$(sha256sum fin.onnx | cut -c1-12); TAG="ai-fin-$H"
+          # 앱 본체(ONNX Runtime 안드로이드 1.28.0)용으로 미리 최적화한 fin.ort — 앱의 엔진 버전과 같은 버전으로 변환
+          pip install -q onnxruntime==1.28.0
+          python3 -m onnxruntime.tools.convert_onnx_models_to_ort fin.onnx --optimization_style Fixed --target_platform arm
+          rm -f fin.required_operators.config
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$TAG" fin.onnx fin_vocab.txt fin_labels.json -R "$GITHUB_REPOSITORY" --latest=false \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --latest=false \
               --title "금융 AI 모델 ($H)" --notes "마스크스캔 안드로이드 앱이 받는 금융 AI 파일. 앱이 파일 지문(SHA-256)을 대조합니다."
+          gh release upload "$TAG" fin.onnx fin.ort fin_vocab.txt fin_labels.json -R "$GITHUB_REPOSITORY" --clobber
           python3 - "$TAG" <<'PY'
           import hashlib, json, os, sys
           tag = sys.argv[1]
           base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/"
-          files = [{'name': n, 'url': base + n, 'sha256': hashlib.sha256(open(n, 'rb').read()).hexdigest(), 'size': os.path.getsize(n)}
-                   for n in ['fin.onnx', 'fin_vocab.txt', 'fin_labels.json']]
+          ent = lambda n: {'name': n, 'url': base + n, 'sha256': hashlib.sha256(open(n, 'rb').read()).hexdigest(), 'size': os.path.getsize(n)}
+          files = [ent(n) for n in ['fin.onnx', 'fin_vocab.txt', 'fin_labels.json']]    # 화면 안에서 돌리는 예전 앱용
+          native = [ent(n) for n in ['fin.ort', 'fin_vocab.txt', 'fin_labels.json']]    # 앱 본체에서 돌리는 앱(v1.30~)용
           notes = os.environ.get('NOTES', '').replace('\\n', '\n')
-          json.dump({'tag': tag, 'notes': notes, 'files': files}, open('../models/fin_manifest.json', 'w'), indent=1)
+          json.dump({'tag': tag, 'notes': notes, 'files': files, 'native': native}, open('../models/fin_manifest.json', 'w'), indent=1)
           PY
       - name: 안내서 갱신·묶음 다시 만들기
         env: { GH_TOKEN: '${{ github.token }}' }

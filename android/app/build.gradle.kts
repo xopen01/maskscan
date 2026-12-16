@@ -18,6 +18,8 @@ android {
         targetSdk = 35
         versionCode = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: (vMajor * 1000 + vMinor)
         versionName = "v$vMajor.$vMinor"
+        // 요즘 폰(64비트 ARM)용만 넣어 앱 크기를 줄임(금융 AI 엔진이 칩 종류마다 따로 있음)
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     signingConfigs {
@@ -82,4 +84,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    // 금융 AI를 앱 본체에서 돌리는 엔진(fin.ort 는 같은 버전으로 변환: .github/workflows/fin-model.yml)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
 }

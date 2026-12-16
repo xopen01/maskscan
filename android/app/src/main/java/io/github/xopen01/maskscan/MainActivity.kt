@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
         CaptureStore.clear()
         TempFiles.deleteNewSince(cacheDir, emptySet())   // 브라우저 엔진 파일 빼고 모두
         try { web.destroy() } catch (_: Exception) { }
+        FinNative.close()
         super.onDestroy()
     }
 
@@ -263,6 +264,29 @@ class MainActivity : ComponentActivity() {
         /** 화면이 금융 AI를 불러오기 시작·끝 알림(불러오다 화면 엔진이 죽으면 이 폰에선 금융 AI를 끔) */
         @JavascriptInterface
         fun finLoading(on: Boolean) { FinModel.loading = on }
+
+        /** 금융 AI를 앱 본체에서 미리 불러 둠. 끝나면 window.__finNative(id, 오류 또는 null) */
+        @JavascriptInterface
+        fun finLoad(id: Int) {
+            FinNative.load(this@MainActivity) { err ->
+                val e = if (err == null) "null" else org.json.JSONObject.quote(err)
+                runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__finNative && window.__finNative($id, $e, null)", null) }
+            }
+        }
+
+        /** 금융 AI 계산: ids = 쉼표로 이은 낱말 조각 번호. 결과는 window.__finNative(id, 오류, 점수 base64(float32)) */
+        @JavascriptInterface
+        fun finRun(id: Int, ids: String) {
+            val arr = try { ids.split(',').map { it.trim().toLong() }.toLongArray() } catch (e: Exception) { LongArray(0) }
+            FinNative.run(this@MainActivity, arr) { out, err ->
+                val js = if (out != null) {
+                    val bb = java.nio.ByteBuffer.allocate(out.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    bb.asFloatBuffer().put(out)
+                    "window.__finNative && window.__finNative($id, null, '${android.util.Base64.encodeToString(bb.array(), android.util.Base64.NO_WRAP)}')"
+                } else "window.__finNative && window.__finNative($id, ${org.json.JSONObject.quote(err ?: "실패")}, null)"
+                runOnUiThread { if (!isDestroyed) web.evaluateJavascript(js, null) }
+            }
+        }
 
         @JavascriptInterface
         fun nativeApi(): Int = WebBundle.NATIVE_API
