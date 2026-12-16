@@ -8,7 +8,10 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - run: |
-          for v in 16.0.0 16.0.0-beta1; do
+          curl -sfL https://dl.google.com/dl/android/maven2/com/google/android/gms/group-index.xml | grep -o '<play-services-mlkit-document-scanner[^>]*>' || true
+          LATEST=$(curl -sfL https://dl.google.com/dl/android/maven2/com/google/android/gms/group-index.xml | grep -o '<play-services-mlkit-document-scanner[^>]*>' | grep -oE '[0-9][0-9a-z.,-]*' | tr ',' '\n' | tail -1)
+          echo "LATEST=$LATEST"
+          for v in $LATEST 16.0.0; do
             curl -sfL -o ds.aar "https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-mlkit-document-scanner/$v/play-services-mlkit-document-scanner-$v.aar" && break
           done
           ls -la ds.aar; unzip -o -q ds.aar classes.jar
