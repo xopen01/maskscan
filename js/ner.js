@@ -18,7 +18,8 @@ async function loadModel(ort, name) {
 }
 
 function finReady() {
-  try { return JSON.parse(window.MaskScanAndroid.finStatus()).state === 'ready'; } catch { return false; }
+  // 새 버전을 받기 전에도 예전 금융 AI가 온전히 있으면 그것을 씀
+  try { const st = JSON.parse(window.MaskScanAndroid.finStatus()); return st.state === 'ready' || !!st.usable; } catch { return false; }
 }
 
 // 금융 AI를 새로 받았을 때: 다음 판단부터 금융 AI를 쓰도록 다시 불러옴

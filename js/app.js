@@ -7,6 +7,7 @@ import {
   addDept, removeDept, rejectDept,
 } from './mask.js';
 import { RULES_VERSION, RULES_DATE } from '../rules/version.js';
+import { CHANGES } from '../rules/changes.js';
 import { NER_ENABLED } from '../rules/ner.js';
 import { initNer, findEntities, resetNer } from './ner.js';
 
@@ -184,45 +185,129 @@ window.__nativeShots = async (ids) => {
   openCamera();
 };
 
-// ---------- 금융 AI 내려받기 (안드로이드 앱) ----------
-// 앱에는 받을 주소·파일 지문만 들어 있고, 처음 실행 때 한 번 받아 폰에 보관함
-function finBar(text, show = true) {
-  let bar = document.getElementById('fin-bar');
-  if (!bar) {
-    bar = document.createElement('div');
-    bar.id = 'fin-bar';
-    bar.className = 'fin-bar';
-    bar.addEventListener('click', () => askFinDownload(true));
-    document.body.appendChild(bar);
+// ---------- 업데이트 가림막 (안드로이드 앱) ----------
+// 앱을 열면 규칙·화면과 금융 AI를 확인하고, 새것이 있으면 화면 가운데 창에 바뀐 내용을 보여 주며
+// 바로 받음. 다 받을 때까지 뒤 화면은 쓸 수 없음(뒤로 가기는 앱 닫기)
+function layerEl() {
+  let el = document.getElementById('ulayer');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'ulayer';
+    el.className = 'ulayer hidden';
+    el.innerHTML = '<div class="ucard" role="dialog" aria-modal="true"><h3 id="ul-title"></h3><ul id="ul-notes"></ul>'
+      + '<div class="ubar" id="ul-bar"><div id="ul-fill"></div></div><p id="ul-msg"></p><div class="pop-btns" id="ul-btns"></div></div>';
+    document.body.appendChild(el);
   }
-  bar.textContent = text;
-  bar.classList.toggle('hidden', !show);
+  return el;
 }
+// pct: 숫자면 진행 막대, 'wait' 면 움직이는 막대, null 이면 막대 없음
+function showLayer({ title, notes = [], pct = null, msg = '', buttons = [] }) {
+  const el = layerEl();
+  el.querySelector('#ul-title').textContent = title;
+  const ul = el.querySelector('#ul-notes');
+  ul.innerHTML = '';
+  notes.filter(Boolean).forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+  ul.classList.toggle('hidden', !ul.children.length);
+  const bar = el.querySelector('#ul-bar');
+  bar.classList.toggle('hidden', pct === null);
+  bar.classList.toggle('wait', pct === 'wait');
+  el.querySelector('#ul-fill').style.width = typeof pct === 'number' ? `${Math.max(2, pct)}%` : '';
+  el.querySelector('#ul-msg').textContent = msg;
+  const bx = el.querySelector('#ul-btns');
+  bx.innerHTML = '';
+  buttons.forEach((b) => {
+    const x = document.createElement('button');
+    x.className = `btn ${b.cls || ''}`;
+    x.textContent = b.label;
+    x.addEventListener('click', b.fn);
+    bx.appendChild(x);
+  });
+  el.classList.remove('hidden');
+}
+function hideLayer() { document.getElementById('ulayer')?.classList.add('hidden'); }
+const layerOn = () => !!document.getElementById('ulayer') && !document.getElementById('ulayer').classList.contains('hidden');
+
+function verNum(v) { return String(v).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0); }
+function verNewer(a, b) {
+  const x = verNum(a), y = verNum(b);
+  for (let k = 0; k < Math.max(x.length, y.length); k++) { if ((x[k] || 0) !== (y[k] || 0)) return (x[k] || 0) > (y[k] || 0); }
+  return false;
+}
+
+// 1) 방금 새 규칙·화면을 적용했으면 바뀐 내용을 보여 줌
+function showChanges(from) {
+  const items = CHANGES.filter((c) => verNewer(c.ver, from) && !verNewer(c.ver, RULES_VERSION)).flatMap((c) => c.items);
+  return new Promise((res) => showLayer({
+    title: `새 버전 ${RULES_VERSION} 적용됨`,
+    notes: items.length ? items : ['규칙과 화면이 새 버전으로 바뀌었어요'],
+    buttons: [{ label: '확인', cls: 'primary', fn: () => { hideLayer(); res(); } }],
+  }));
+}
+
+// 2) 규칙·화면 확인 → 새것이면 받자마자 적용(화면을 다시 불러옴)
+let bundleWait = null;
+function bundleStep() {
+  return new Promise((res) => { bundleWait = res; window.__bundleState(JSON.parse(NATIVE.bundleState())); });
+}
+window.__bundleState = (st) => {
+  if (!bundleWait) return;
+  if (st.state === 'checking' || st.state === 'idle') showLayer({ title: '업데이트 확인 중…', pct: 'wait' });
+  else if (st.state === 'downloading') showLayer({ title: `새 버전 ${st.version} 받는 중`, pct: st.pct, msg: `${st.pct}% · 잠시만 기다려 주세요` });
+  else if (st.state === 'ready') {
+    showLayer({ title: `새 버전 ${st.version} 적용 중`, pct: 100 });
+    bundleWait = null;
+    NATIVE.applyBundle(RULES_VERSION);
+  } else { hideLayer(); const r = bundleWait; bundleWait = null; r(); }   // none·error·applied: 지금 것 그대로
+};
+
+// 3) 금융 AI: 없거나 새 버전이면 바로 받음
 function finStatus() {
   try { return JSON.parse(NATIVE.finStatus()); } catch { return { state: 'none' }; }
 }
-function askFinDownload(fromTap = false) {
+let finSt = null;
+function finLayer(st) {
+  const first = !st.update;
+  const title = first ? `금융 AI 받는 중 (처음 한 번, 약 ${st.mb}MB)` : `금융 AI 새 버전 받는 중 (약 ${st.mb}MB)`;
+  const notes = first
+    ? ['이름·회사·주소를 더 정확히 찾는 AI예요', '받은 뒤에는 인터넷 없이 폰 안에서만 써요']
+    : String(st.notes || '금융 AI 인식 성능을 개선했어요').split('\n');
+  if (st.state === 'error') {
+    showLayer({ title: '금융 AI 받기 실패', notes, msg: `${st.msg}\n인터넷 연결을 확인하고 다시 시도해 주세요.`,
+      buttons: [{ label: '다시 시도', cls: 'primary', fn: () => { NATIVE.finDownload(); finLayer({ ...st, state: 'downloading', pct: 0 }); } }] });
+    return;
+  }
+  const warn = `${st.pct || 0}% · ` + (st.metered ? '모바일 데이터로 받는 중이에요. 데이터 요금이 나올 수 있어요.' : '다 받을 때까지 잠시만 기다려 주세요');
+  showLayer({ title, notes, pct: st.pct || 0, msg: warn });
+}
+function finStep() {
+  if (!NATIVE.finStatus) return;
   const st = finStatus();
-  if (st.state === 'downloading' || st.state === 'ready' || st.state === 'none') return;
-  const warn = st.metered ? '\n\n지금 모바일 데이터로 연결되어 있어요. 와이파이에서 받는 걸 권해요.' : '';
-  const err = st.state === 'error' ? `\n(지난번 실패: ${st.msg})` : '';
-  pop(`이름·회사·주소를 더 정확히 찾는 금융 AI(약 ${st.mb}MB)를 처음 한 번 받아야 해요.\n받은 뒤에는 인터넷 없이 폰 안에서만 써요.${err}${warn}`,
-    [{ label: '나중에', fn: () => finBar('금융 AI 아직 안 받음 · 눌러서 받기') },
-     { label: '받기', cls: 'primary', fn: () => { NATIVE.finDownload(); finBar('금융 AI 받는 중… 0%'); } }]);
+  if (st.state === 'ready' || st.state === 'none') return;
+  finSt = st;
+  if (st.state !== 'downloading') { NATIVE.finDownload(); st.state = 'downloading'; st.pct = 0; }
+  finLayer(st);
 }
 window.__finStatus = (st) => {
-  if (st.state === 'downloading') finBar(`금융 AI 받는 중… ${st.pct}%`);
-  else if (st.state === 'ready') {
-    finBar('', false);
+  if (!finSt) return;
+  if (st.state === 'ready') {
+    finSt = null;
+    hideLayer();
     resetNer();
     toast('금융 AI 준비 완료', 2500);
-    // 검토 중이던 글이 있으면 금융 AI로 다시 판단
     if (state.session) { state.session.aiText = null; if ($('#s-review').classList.contains('on')) renderReview(); }
-  } else if (st.state === 'error') finBar(`금융 AI 받기 실패 · 눌러서 다시 (${st.msg})`);
+  } else finLayer(st);
 };
+
+async function nativeUpdates() {
+  const from = NATIVE.bundleAppliedFrom ? NATIVE.bundleAppliedFrom() : '';
+  if (from) await showChanges(from);
+  if (NATIVE.bundleState) await bundleStep();
+  finStep();
+}
 
 // 뒤로 가기(앱): 창 닫기 → 앞 단계 → 나갈지 묻기. true 를 돌려주면 앱이 닫히지 않음
 window.__androidBack = () => {
+  if (layerOn()) return false;   // 업데이트 중에는 뒤로 가기 = 앱 닫기
   if (!$('#cdlg').classList.contains('hidden')) { closeCandDialog(); candJob = null; return true; }
   if (!$('#pop').classList.contains('hidden')) { hidePop(); return true; }
   if (!$('#dict').classList.contains('hidden')) { closeDict(); return true; }
@@ -797,11 +882,7 @@ document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${R
 if (IOS) document.body.classList.add('native', 'ios');   // 브라우저 미리보기 숨김(앱 화면과 같은 배치)
 if (NATIVE) {
   document.body.classList.add('native');
-  if (NATIVE.finStatus) {
-    const st = finStatus();
-    if (st.state === 'downloading') finBar(`금융 AI 받는 중… ${st.pct}%`);
-    else if (st.state === 'missing' || st.state === 'error') setTimeout(() => askFinDownload(), 800);
-  }
+  nativeUpdates();
   $('#btn-reload').classList.add('hidden');   // 앱은 새 버전을 앱 파일로 받음
 }
 $('#rv-text').addEventListener('click', onReviewTap);

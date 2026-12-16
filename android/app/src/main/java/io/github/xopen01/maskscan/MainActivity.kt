@@ -134,7 +134,13 @@ class MainActivity : ComponentActivity() {
             }
         })
 
+        WebBundle.init(this)
         web.loadUrl("https://${LocalServer.HOST}/web/index.html")
+        // 새 규칙·화면 묶음 확인. 화면은 확인이 끝날 때까지 가림막을 띄우고, 받으면 바로 적용함
+        WebBundle.check(this) {
+            val js = WebBundle.stateJson()
+            runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__bundleState && window.__bundleState($js)", null) }
+        }
     }
 
     override fun onDestroy() {
@@ -197,6 +203,27 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        /** 규칙·화면 확인 상태: {"state":"checking|downloading|ready|none|error|applied","pct":..,"version":..} */
+        @JavascriptInterface
+        fun bundleState(): String = WebBundle.stateJson()
+
+        /** 방금 적용한 경우 적용 전 규칙 버전(한 번만 돌려줌), 아니면 "" */
+        @JavascriptInterface
+        fun bundleAppliedFrom(): String = (WebBundle.appliedFrom ?: "").also { WebBundle.appliedFrom = null }
+
+        /** 받아 둔 새 규칙·화면을 적용하고 화면을 다시 불러옴(지금 작업은 지워짐). from: 지금 규칙 버전 */
+        @JavascriptInterface
+        fun applyBundle(from: String) {
+            runOnUiThread {
+                CaptureStore.clear()
+                WebBundle.apply(this@MainActivity, from)
+                web.loadUrl("https://${LocalServer.HOST}/web/index.html")
+            }
+        }
+
+        @JavascriptInterface
+        fun nativeApi(): Int = WebBundle.NATIVE_API
+
         @JavascriptInterface
         fun appVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     }
@@ -205,7 +232,7 @@ class MainActivity : ComponentActivity() {
 /** 임시 파일 정리 */
 object TempFiles {
     // 웹 화면(브라우저 엔진)이 쓰는 폴더는 실행 중에 건드리지 않음
-    private fun isEngine(rel: String) = rel.startsWith("WebView") || rel.startsWith("org.chromium") || rel.startsWith("app_webview") || rel.startsWith("models")   // models = 금융 AI 파일
+    private fun isEngine(rel: String) = rel.startsWith("WebView") || rel.startsWith("org.chromium") || rel.startsWith("app_webview") || rel.startsWith("models") || rel.startsWith("webbundle")   // models = 금융 AI, webbundle = 규칙·화면 묶음
 
     fun snapshot(root: File): Set<String> =
         root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSet()
@@ -244,10 +271,18 @@ object LocalServer {
             return ok("image/jpeg", ByteArrayInputStream(jpeg))
         }
         if (!path.startsWith("web/") || path.contains("..")) return deny(404)
+        // 받아 둔 규칙·화면 묶음에 있는 파일이면 그것을(없으면 앱 안 파일)
+        WebBundle.activeDir?.let { d ->
+            val f = java.io.File(d, path.removePrefix("web/"))
+            if (f.isFile) {
+                val ext = path.substringAfterLast('.', "").lowercase()
+                return ok(MIME[ext] ?: "application/octet-stream", f.inputStream())
+            }
+        }
         // 금융 AI: 내려받아 둔 앱 전용 폴더에서
         if (path.startsWith("web/models/fin")) {
             val f = java.io.File(FinModel.dir(act), path.removePrefix("web/models/"))
-            if (!f.exists() || !FinModel.isReady(act)) return deny(404)
+            if (!f.exists() || !FinModel.isUsable(act)) return deny(404)
             val ext = path.substringAfterLast('.', "").lowercase()
             return ok(MIME[ext] ?: "application/octet-stream", f.inputStream())
         }

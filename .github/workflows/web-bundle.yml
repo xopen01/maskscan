@@ -1,0 +1,40 @@
+# 규칙·화면 묶음 배포 (안드로이드 앱이 재설치 없이 받아 씀)
+#  - 앱 서명키로 bundle.json 에 서명 → 앱은 자기 서명 인증서로 대조해 같은 키로 만든 것만 받아들임
+#  - 릴리스 'web-bundle' 의 파일을 매번 덮어씀(최신 앱 릴리스 표시는 건드리지 않음)
+name: web-bundle
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['js/**', 'rules/**', 'index.html', 'style.css', 'check.html', 'check.css', 'icons/**', 'models/fin_manifest.json', 'bundle-api.txt', 'tools/make-bundle.sh', '.github/workflows/web-bundle.yml']
+concurrency: { group: web-bundle, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: 묶음 만들기
+        run: bash tools/make-bundle.sh .web-bundle
+      - name: 앱 서명키로 서명
+        env: { KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}', P: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
+        run: |
+          umask 077
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/ks.jks"
+          keytool -importkeystore -srckeystore "$RUNNER_TEMP/ks.jks" -srcstorepass "$P" -srcalias maskscan \
+            -destkeystore "$RUNNER_TEMP/ks.p12" -deststoretype PKCS12 -deststorepass "$P" -destkeypass "$P" -noprompt
+          openssl pkcs12 -in "$RUNNER_TEMP/ks.p12" -nocerts -nodes -passin env:P -out "$RUNNER_TEMP/key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/key.pem" -out .web-bundle/bundle.sig .web-bundle/bundle.json
+          rm -f "$RUNNER_TEMP/ks.jks" "$RUNNER_TEMP/ks.p12" "$RUNNER_TEMP/key.pem"
+      - name: 배포
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view web-bundle -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create web-bundle -R "$GITHUB_REPOSITORY" --latest=false --title "규칙·화면 묶음 (앱 자동 업데이트용)" \
+              --notes "마스크스캔 안드로이드 앱이 시작할 때 받아 쓰는 규칙·화면 묶음. 앱 서명키로 서명되어 있어 앱이 대조합니다."
+          gh release upload web-bundle .web-bundle/bundle.zip .web-bundle/bundle.json .web-bundle/bundle.sig -R "$GITHUB_REPOSITORY" --clobber
+          cat .web-bundle/bundle.json

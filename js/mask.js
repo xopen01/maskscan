@@ -34,7 +34,10 @@ const DEPT_AUTO_UNITS = words(OR.DEPT_AUTO_UNITS || '').sort(byLenDesc);
 const NOT_DEPTS = new Set(words(OR.NOT_DEPTS || ''));
 const deptUnitOf = (w) => DEPT_AUTO_UNITS.find((u) => w.endsWith(u) && w.length - u.length >= 2);
 const deptLabel = (w) => OR.MASK_TEXT + (DEPT_UNITS.find((u) => w.endsWith(u) && w.length > u.length) || '');
-const KEEP_ORGS = new Set(words(KEEP_ORGS_TXT));
+const KEEP_ORGS_SET = new Set(words(KEEP_ORGS_TXT));
+// 가리지 않을 기관: 뒤에 '고시·장·규정' 등이 붙은 경우도 포함 (금융위원회고시, 금융감독원장)
+const KEEP_TAIL = /^(고시|장|원장|위원장|규정|규칙|세칙|훈령|공고|검사|검사국|감독|직원|담당|보도자료|지침)/;
+const KEEP_ORGS = { has: (n) => KEEP_ORGS_SET.has(n) || [...KEEP_ORGS_SET].some((k) => k.length >= 3 && n.startsWith(k) && KEEP_TAIL.test(n.slice(k.length))) };
 const ENG_SUFFIX = words(OR.ENGLISH_SUFFIX);
 // 대문자로 시작하는 영문 낱말 2~4개 묶음
 const ENG_PHRASE_RE = /\b(?:[A-Z][A-Za-z&.'-]*\s){1,3}[A-Z][A-Za-z.]*(?:,?\s?Ltd\.?)?/g;
@@ -188,6 +191,11 @@ function detectDepts(text) {
   while ((m = re.exec(text))) {
     let w = m[1];
     const j = stripJosa(w);
+    if (!deptUnitOf(j)) {
+      // 띄어쓰기가 빠진 경우: '○○부총9명', '○○팀소속' → 부서 부분만
+      const g = j.match(new RegExp(`^([가-힣A-Za-z]{2,}?(?:${DEPT_AUTO_UNITS.join('|')}))(?=총|소속|전체|인원|직원|\\d)`));
+      if (g && deptUnitOf(g[1])) { out.push({ name: g[1], start: m.index, end: m.index + g[1].length }); continue; }
+    }
     if (j !== w && deptUnitOf(j)) w = j;
     else if (/장$/.test(j) && deptUnitOf(j.slice(0, -1))) w = j.slice(0, -1);   // 재무팀장 → 재무팀
     if (!deptUnitOf(w) || NOT_DEPTS.has(w) || !/^[가-힣A-Za-z]/.test(w)) continue;

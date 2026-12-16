@@ -5,7 +5,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', 'js/**', 'rules/**', 'lib/**', 'lang/**', 'models/**', 'icons/**', 'index.html', 'style.css', '.github/workflows/android.yml']
+    # 규칙·화면(js·rules·html·css)만 바뀌면 APK를 다시 만들지 않음 → web-bundle 로 앱이 알아서 받음
+    paths: ['android/**', 'lib/**', 'lang/**', 'models/**', 'bundle-api.txt', 'tools/make-bundle.sh', '.github/workflows/android.yml']
 concurrency: { group: android, cancel-in-progress: true }
 permissions: { contents: write }
 jobs:
@@ -14,30 +15,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: 금융 AI 배포 준비 (model-fin 브랜치 → 릴리스, 앱에는 주소·지문만)
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          git fetch --depth=1 origin model-fin
-          mkdir -p .fin-model
-          for f in $(git ls-tree --name-only FETCH_HEAD); do git show "FETCH_HEAD:$f" > ".fin-model/$f"; done
-          cd .fin-model && sha256sum -c parts.sha256
-          cat ner_fin.onnx.part* > fin.onnx && cp tok_vocab.txt fin_vocab.txt && cp ner_fin_labels.json fin_labels.json
-          H=$(sha256sum fin.onnx | cut -c1-12); TAG="ai-fin-$H"
-          # 같은 모델이면 한 번만 올림(최신 앱 릴리스 표시는 건드리지 않음)
-          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$TAG" fin.onnx fin_vocab.txt fin_labels.json -R "$GITHUB_REPOSITORY" --latest=false \
-              --title "금융 AI 모델 ($H)" --notes "마스크스캔 안드로이드 앱이 처음 실행 때 받는 금융 AI 파일. 앱이 파일 지문(SHA-256)을 대조합니다."
-          python3 - "$TAG" <<'PY'
-          import hashlib, json, os, sys
-          tag = sys.argv[1]
-          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/"
-          files = []
-          for n in ['fin.onnx', 'fin_vocab.txt', 'fin_labels.json']:
-              h = hashlib.sha256(open(n, 'rb').read()).hexdigest()
-              files.append({'name': n, 'url': base + n, 'sha256': h, 'size': os.path.getsize(n)})
-          json.dump({'tag': tag, 'files': files}, open('fin_manifest.json', 'w'), indent=1)
-          print(open('fin_manifest.json').read())
-          PY
+        with: { fetch-depth: 0 }
+      - name: 앱에 넣을 규칙·화면 묶음 정보(앱 안 화면이 몇 번째 묶음인지)
+        run: bash tools/make-bundle.sh .web-bundle
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4

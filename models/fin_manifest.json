@@ -1,0 +1,24 @@
+{
+ "tag": "ai-fin-3cf4d5d3d53c",
+ "notes": "",
+ "files": [
+  {
+   "name": "fin.onnx",
+   "url": "https://github.com/xopen01/maskscan/releases/download/ai-fin-3cf4d5d3d53c/fin.onnx",
+   "sha256": "3cf4d5d3d53cb5aa6bca784bf07b950ab983db5eaced56623dca5054c5066149",
+   "size": 244910600
+  },
+  {
+   "name": "fin_vocab.txt",
+   "url": "https://github.com/xopen01/maskscan/releases/download/ai-fin-3cf4d5d3d53c/fin_vocab.txt",
+   "sha256": "3495da81d25c4def3cf65be8925c0b3530a98d1af385d947375ef0652a5ff212",
+   "size": 1090395
+  },
+  {
+   "name": "fin_labels.json",
+   "url": "https://github.com/xopen01/maskscan/releases/download/ai-fin-3cf4d5d3d53c/fin_labels.json",
+   "sha256": "8a519ca6dc225dcb37baefc4035ca0099b8dfeab44b36d1c056a37414d6a0c95",
+   "size": 69
+  }
+ ]
+}

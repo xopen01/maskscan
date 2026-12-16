@@ -24,8 +24,17 @@ object FinModel {
 
     fun dir(ctx: Context) = File(ctx.filesDir, "models")
 
+    /** 받을 주소·지문: 자동 업데이트로 받은 묶음에 있으면 그것을(금융 AI가 바뀌면 여기로 새 안내서가 옴), 없으면 앱 안 화면의 것 */
+    private fun manifestJson(ctx: Context): JSONObject? = try {
+        val fromBundle = WebBundle.activeDir?.let { File(it, "models/fin_manifest.json") }?.takeIf { it.isFile }?.readText()
+        JSONObject(fromBundle ?: ctx.assets.open("web/models/fin_manifest.json").bufferedReader().readText())
+    } catch (e: Exception) { null }
+
+    /** 이번 금융 AI에서 바뀐 점(안내서의 notes) */
+    fun notes(ctx: Context): String = manifestJson(ctx)?.optString("notes", "") ?: ""
+
     fun manifest(ctx: Context): List<Entry>? = try {
-        val j = JSONObject(ctx.assets.open("fin_manifest.json").bufferedReader().readText())
+        val j = manifestJson(ctx)!!
         val arr = j.getJSONArray("files")
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
@@ -42,6 +51,13 @@ object FinModel {
         return m.all { File(dir(ctx), it.name).let { f -> f.exists() && f.length() == it.size } }
     }
 
+    /** 새 버전을 받기 전까지 예전 금융 AI를 계속 쓸 수 있는지(예전 파일이 온전히 있음) */
+    fun isUsable(ctx: Context): Boolean {
+        if (isReady(ctx)) return true
+        val m = manifest(ctx) ?: return false
+        return marker(ctx).exists() && m.all { File(dir(ctx), it.name).exists() }
+    }
+
     fun totalMb(ctx: Context) = ((manifest(ctx)?.sumOf { it.size } ?: 0L) / 1_000_000L).toInt()
 
     fun isMetered(ctx: Context) = try {
@@ -56,8 +72,9 @@ object FinModel {
             state == "error" -> "error"
             else -> "missing"
         }
-        return JSONObject().put("state", st).put("pct", pct).put("mb", totalMb(ctx))
-            .put("metered", isMetered(ctx)).put("msg", message).toString()
+        val hasOld = File(dir(ctx), "fin.onnx").exists() && st == "missing"
+        return JSONObject().put("state", st).put("pct", pct).put("mb", totalMb(ctx)).put("update", hasOld).put("usable", isUsable(ctx))
+            .put("metered", isMetered(ctx)).put("msg", message).put("notes", notes(ctx)).toString()
     }
 
     /** 내려받기 시작(이미 받는 중이면 무시). 진행 상황은 onUpdate 로 알림 */
