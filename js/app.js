@@ -7,7 +7,7 @@ import {
 } from './mask.js';
 import { RULES_VERSION, RULES_DATE } from '../rules/version.js';
 import { NER_ENABLED } from '../rules/ner.js';
-import { initNer, findEntities } from './ner.js';
+import { initNer, findEntities, resetNer } from './ner.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -181,6 +181,43 @@ window.__nativeShots = async (ids) => {
   }
   renderThumbs();
   openCamera();
+};
+
+// ---------- 금융 AI 내려받기 (안드로이드 앱) ----------
+// 앱에는 받을 주소·파일 지문만 들어 있고, 처음 실행 때 한 번 받아 폰에 보관함
+function finBar(text, show = true) {
+  let bar = document.getElementById('fin-bar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'fin-bar';
+    bar.className = 'fin-bar';
+    bar.addEventListener('click', () => askFinDownload(true));
+    document.body.appendChild(bar);
+  }
+  bar.textContent = text;
+  bar.classList.toggle('hidden', !show);
+}
+function finStatus() {
+  try { return JSON.parse(NATIVE.finStatus()); } catch { return { state: 'none' }; }
+}
+function askFinDownload(fromTap = false) {
+  const st = finStatus();
+  if (st.state === 'downloading' || st.state === 'ready' || st.state === 'none') return;
+  const warn = st.metered ? '\n\n지금 모바일 데이터로 연결되어 있어요. 와이파이에서 받는 걸 권해요.' : '';
+  const err = st.state === 'error' ? `\n(지난번 실패: ${st.msg})` : '';
+  pop(`이름·회사·주소를 더 정확히 찾는 금융 AI(약 ${st.mb}MB)를 처음 한 번 받아야 해요.\n받은 뒤에는 인터넷 없이 폰 안에서만 써요.${err}${warn}`,
+    [{ label: '나중에', fn: () => finBar('금융 AI 아직 안 받음 · 눌러서 받기') },
+     { label: '받기', cls: 'primary', fn: () => { NATIVE.finDownload(); finBar('금융 AI 받는 중… 0%'); } }]);
+}
+window.__finStatus = (st) => {
+  if (st.state === 'downloading') finBar(`금융 AI 받는 중… ${st.pct}%`);
+  else if (st.state === 'ready') {
+    finBar('', false);
+    resetNer();
+    toast('금융 AI 준비 완료', 2500);
+    // 검토 중이던 글이 있으면 금융 AI로 다시 판단
+    if (state.session) { state.session.aiText = null; if ($('#s-review').classList.contains('on')) renderReview(); }
+  } else if (st.state === 'error') finBar(`금융 AI 받기 실패 · 눌러서 다시 (${st.msg})`);
 };
 
 // 뒤로 가기(앱): 창 닫기 → 앞 단계 → 나갈지 묻기. true 를 돌려주면 앱이 닫히지 않음
@@ -744,6 +781,11 @@ document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${R
 if (IOS) document.body.classList.add('native', 'ios');   // 브라우저 미리보기 숨김(앱 화면과 같은 배치)
 if (NATIVE) {
   document.body.classList.add('native');
+  if (NATIVE.finStatus) {
+    const st = finStatus();
+    if (st.state === 'downloading') finBar(`금융 AI 받는 중… ${st.pct}%`);
+    else if (st.state === 'missing' || st.state === 'error') setTimeout(() => askFinDownload(), 800);
+  }
   $('#btn-reload').classList.add('hidden');   // 앱은 새 버전을 앱 파일로 받음
 }
 $('#rv-text').addEventListener('click', onReviewTap);

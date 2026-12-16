@@ -17,6 +17,15 @@ async function loadModel(ort, name) {
   return { name, ort, sess, vocab: loadVocab(vocabText), labels };
 }
 
+function finReady() {
+  try { return JSON.parse(window.MaskScanAndroid.finStatus()).state === 'ready'; } catch { return false; }
+}
+
+// 금융 AI를 새로 받았을 때: 다음 판단부터 금융 AI를 쓰도록 다시 불러옴
+export function resetNer() {
+  initPromise = null;
+}
+
 export function initNer() {
   if (initPromise) return initPromise;
   initPromise = (async () => {
@@ -25,7 +34,8 @@ export function initNer() {
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = abs('lib/ort/');
     // 안드로이드 앱: 금융 AI 하나로 사람·회사·주소를 모두 찾음. 없거나 실패하면 웹과 같은 두 AI로
-    if (FIN_ENABLED && window.MaskScanAndroid) {
+    // (금융 AI는 처음 실행 때 내려받음. 아직 없으면 앱에 들어 있는 일반 AI로)
+    if (FIN_ENABLED && window.MaskScanAndroid && finReady()) {
       try { return [await loadModel(ort, 'fin')]; } catch (e) { console.error('금융 AI 불러오기 실패', e); }
     }
     const [ner, pii] = await Promise.all([
@@ -109,6 +119,7 @@ async function runModel(m, out, toks) {
   return ents;
 }
 
+// (안드로이드 앱에 개인정보 AI 파일은 들어 있지 않음 → 불러오기 실패는 무시)
 // 결과: [{ type: 'PS' | 'OG' | 'AD', name, conf, pos, src: 'ner' | 'pii' | 'fin' }]
 //  (같은 모델·종류·이름은 가장 높은 확신도 하나)
 export async function findEntities(text) {

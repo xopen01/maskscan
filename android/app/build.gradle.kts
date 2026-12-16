@@ -56,21 +56,23 @@ android {
 }
 
 // 웹앱 파일(저장소 맨 위)을 앱 안 assets/web 으로 복사 — 화면·규칙·AI 모델을 한 곳에서 관리
-// 금융 AI(학습 결과)가 있으면 앱에는 그것만 넣고, 웹용 두 AI(ner·pii)는 빼서 용량을 줄임
+// 금융 AI는 앱에 넣지 않고 처음 실행 때 내려받음(앱 크기·업데이트 용량을 줄이려고).
+// 앱에는 받을 주소·파일 지문(fin_manifest.json)만 넣음. 개인정보 AI(pii)는 앱에서 뺌(금융 AI가 대신함).
 val finDir = rootProject.file("../.fin-model")
-val hasFin = File(finDir, "fin.onnx").exists()
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("..")) {
         include("index.html", "style.css", "check.html", "check.css")
         include("js/**", "rules/**", "lib/**", "lang/**", "models/**", "icons/**")
-        if (hasFin) exclude("models/ner.onnx", "models/ner_vocab.txt", "models/ner_labels.json", "models/pii.onnx", "models/pii_vocab.txt", "models/pii_labels.json")
-    }
-    if (hasFin) from(finDir) {
-        include("fin.onnx", "fin_vocab.txt", "fin_labels.json")
-        into("models")
+        exclude("models/pii.onnx", "models/pii_vocab.txt", "models/pii_labels.json")
     }
     into(layout.buildDirectory.dir("generated/webassets/web"))
 }
+val copyFinManifest by tasks.registering(Copy::class) {
+    from(finDir) { include("fin_manifest.json") }
+    into(layout.buildDirectory.dir("generated/finassets"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/finassets"))
+tasks.named("preBuild") { dependsOn(copyFinManifest) }
 tasks.named("preBuild") { dependsOn(copyWeb) }
 
 dependencies {

@@ -184,6 +184,19 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { finish() }
         }
 
+        /** 금융 AI 상태: {"state":"ready|missing|downloading|error|none","pct":..,"mb":..,"metered":..} */
+        @JavascriptInterface
+        fun finStatus(): String = FinModel.statusJson(this@MainActivity)
+
+        /** 금융 AI 내려받기 시작. 진행 상황은 window.__finStatus(json) 으로 알림 */
+        @JavascriptInterface
+        fun finDownload() {
+            FinModel.start(this@MainActivity) {
+                val js = FinModel.statusJson(this@MainActivity)
+                runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__finStatus && window.__finStatus($js)", null) }
+            }
+        }
+
         @JavascriptInterface
         fun appVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     }
@@ -192,7 +205,7 @@ class MainActivity : ComponentActivity() {
 /** 임시 파일 정리 */
 object TempFiles {
     // 웹 화면(브라우저 엔진)이 쓰는 폴더는 실행 중에 건드리지 않음
-    private fun isEngine(rel: String) = rel.startsWith("WebView") || rel.startsWith("org.chromium") || rel.startsWith("app_webview")
+    private fun isEngine(rel: String) = rel.startsWith("WebView") || rel.startsWith("org.chromium") || rel.startsWith("app_webview") || rel.startsWith("models")   // models = 금융 AI 파일
 
     fun snapshot(root: File): Set<String> =
         root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSet()
@@ -231,6 +244,13 @@ object LocalServer {
             return ok("image/jpeg", ByteArrayInputStream(jpeg))
         }
         if (!path.startsWith("web/") || path.contains("..")) return deny(404)
+        // 금융 AI: 내려받아 둔 앱 전용 폴더에서
+        if (path.startsWith("web/models/fin")) {
+            val f = java.io.File(FinModel.dir(act), path.removePrefix("web/models/"))
+            if (!f.exists() || !FinModel.isReady(act)) return deny(404)
+            val ext = path.substringAfterLast('.', "").lowercase()
+            return ok(MIME[ext] ?: "application/octet-stream", f.inputStream())
+        }
         return try {
             val ext = path.substringAfterLast('.', "").lowercase()
             val type = MIME[ext] ?: "application/octet-stream"
