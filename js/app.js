@@ -160,8 +160,8 @@ async function drain() {
 window.__nativeShots = async (ids) => {
   for (const id of ids || []) {
     try {
-      const r = await fetch('capture/' + encodeURIComponent(id), { cache: 'no-store' });
-      if (!r.ok) continue;
+      const r = await fetch('/capture/' + encodeURIComponent(id), { cache: 'no-store' });
+      if (!r.ok) { toast('사진을 받아오지 못했어요'); continue; }
       const blob = await r.blob();
       state.pages.push({ id: ++pageSeq, blob, url: URL.createObjectURL(blob), mode: state.mode, lines: null, blurry: false });
     } catch { /* 건너뜀 */ }

@@ -136,8 +136,10 @@ object LocalServer {
     fun handle(act: Activity, url: android.net.Uri): WebResourceResponse {
         if (url.host != HOST) return deny()          // 바깥 주소는 모두 막음
         val path = url.path?.trimStart('/') ?: return deny()
-        if (path.startsWith("capture/")) {
-            val jpeg = CaptureStore.take(path.removePrefix("capture/")) ?: return deny(404)
+        // 찍은 사진: /capture/<id> (웹 화면 기준 상대 주소 /web/capture/<id> 도 받음)
+        val cap = path.removePrefix("web/")
+        if (cap.startsWith("capture/")) {
+            val jpeg = CaptureStore.take(cap.removePrefix("capture/")) ?: return deny(404)
             return ok("image/jpeg", ByteArrayInputStream(jpeg))
         }
         if (!path.startsWith("web/") || path.contains("..")) return deny(404)
