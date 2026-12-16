@@ -150,3 +150,5 @@ button { font: inherit; }
 
 /* 안드로이드 앱: 촬영은 앱 카메라가 하므로 브라우저 미리보기·조명 숨김 */
 body.native #video, body.native .frame, body.native #viewer-hint, body.native #btn-torch { display: none; }
+body.native #cam-msg p { white-space: pre-line; }
+body.native #cam-msg .btn { margin: 6px; }

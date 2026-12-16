@@ -78,8 +78,9 @@ async function openCamera() {
     msg.classList.remove('hidden');
     $('#cam-msg-text').textContent = state.pages.length
       ? `${state.pages.length}장 찍었어요. 더 찍으려면 아래 버튼이나 셔터를 누르세요.`
-      : '셔터를 누르면 고화질 카메라가 열려요.';
-    $('#btn-cam').textContent = '카메라 열기';
+      : '종이 문서는 [스캔]이 가장자리를 찾아 반듯하게 펴 줘요.\n모니터·반사가 있는 문서는 [카메라]로 찍어 주세요.';
+    $('#btn-cam').textContent = '카메라 (최대 해상도)';
+    $('#btn-scan').classList.remove('hidden');
     return;
   }
   if (cameraOn()) return;
@@ -701,6 +702,7 @@ function clearDict() {
 document.querySelectorAll('.mode button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 $('#btn-shutter').addEventListener('click', shoot);
 $('#btn-cam').addEventListener('click', () => (NATIVE ? NATIVE.openCamera(state.mode) : openCamera()));
+$('#btn-scan').addEventListener('click', () => NATIVE?.openScanner());
 $('#btn-torch').addEventListener('click', toggleTorch);
 $('#btn-to-ocr').addEventListener('click', runOcr);
 $('#btn-more').addEventListener('click', () => { closeEditorIfOpen(); show('capture'); });

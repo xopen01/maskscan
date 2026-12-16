@@ -18,7 +18,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import java.io.File
 import org.json.JSONArray
 import java.io.ByteArrayInputStream
 
@@ -32,14 +37,69 @@ class MainActivity : ComponentActivity() {
 
     private val cameraLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val ids = if (res.resultCode == Activity.RESULT_OK) res.data?.getStringArrayExtra(CameraActivity.EXTRA_IDS) else null
+        deliver(ids?.toList() ?: emptyList())
+    }
+
+    // ---------- 구글 문서 스캐너 ----------
+    // 스캐너는 결과를 앱 전용 임시 폴더에 파일로 줌 → 메모리로 읽고 곧바로 지움.
+    // 스캔 전후로 임시 폴더를 비교해 새로 생긴 파일은 모두 지움(스캐너가 남긴 중간 파일 포함).
+    private var beforeScan: Set<String> = emptySet()
+    private val scannerLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val ids = ArrayList<String>()
+        try {
+            val result = if (res.resultCode == Activity.RESULT_OK) GmsDocumentScanningResult.fromActivityResultIntent(res.data) else null
+            result?.pages?.forEach { page ->
+                val uri = page.imageUri
+                try {
+                    contentResolver.openInputStream(uri)?.use { ids.add(CaptureStore.put(it.readBytes())) }
+                } finally {
+                    deleteUri(uri)
+                }
+            }
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "스캔 결과를 읽지 못했습니다", android.widget.Toast.LENGTH_SHORT).show()
+        } finally {
+            TempFiles.deleteNewSince(cacheDir, beforeScan)
+            TempFiles.deleteNewSince(filesDir, beforeScanFiles)
+        }
+        deliver(ids)
+    }
+    private var beforeScanFiles: Set<String> = emptySet()
+
+    private fun deleteUri(uri: android.net.Uri) {
+        try {
+            if (uri.scheme == "file") uri.path?.let { File(it).delete() }
+            else contentResolver.delete(uri, null, null)
+        } catch (_: Exception) { }
+    }
+
+    private fun startScanner() {
+        val opts = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(false)
+            .setPageLimit(30)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        beforeScan = TempFiles.snapshot(cacheDir)
+        beforeScanFiles = TempFiles.snapshot(filesDir)
+        GmsDocumentScanning.getClient(opts).getStartScanIntent(this)
+            .addOnSuccessListener { sender -> scannerLauncher.launch(IntentSenderRequest.Builder(sender).build()) }
+            .addOnFailureListener { e ->
+                android.widget.Toast.makeText(this, "스캐너를 열지 못했습니다: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun deliver(ids: List<String>) {
         val arr = JSONArray()
-        ids?.forEach { arr.put(it) }
+        ids.forEach { arr.put(it) }
         web.evaluateJavascript("window.__nativeShots && window.__nativeShots($arr)", null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 지난번에 남았을 수 있는 임시 파일 정리(화면 준비 전이라 안전하게 전부 지움)
+        TempFiles.clearAll(cacheDir)
         window.statusBarColor = Color.parseColor("#111111")
         window.navigationBarColor = Color.parseColor("#111111")
 
@@ -79,6 +139,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         CaptureStore.clear()
+        TempFiles.deleteNewSince(cacheDir, emptySet())   // 브라우저 엔진 파일 빼고 모두
         web.destroy()
         super.onDestroy()
     }
@@ -90,6 +151,11 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 cameraLauncher.launch(Intent(this@MainActivity, CameraActivity::class.java).putExtra(CameraActivity.EXTRA_MODE, mode ?: "paper"))
             }
+        }
+
+        @JavascriptInterface
+        fun openScanner() {
+            runOnUiThread { startScanner() }
         }
 
         @JavascriptInterface
@@ -120,6 +186,28 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun appVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    }
+}
+
+/** 임시 파일 정리 */
+object TempFiles {
+    // 웹 화면(브라우저 엔진)이 쓰는 폴더는 실행 중에 건드리지 않음
+    private fun isEngine(rel: String) = rel.startsWith("WebView") || rel.startsWith("org.chromium") || rel.startsWith("app_webview")
+
+    fun snapshot(root: File): Set<String> =
+        root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSet()
+
+    fun deleteNewSince(root: File, before: Set<String>) {
+        root.walkTopDown().filter { it.isFile }.forEach { f ->
+            val rel = f.relativeTo(root).path
+            if (!isEngine(rel) && rel !in before) f.delete()
+        }
+        // 비게 된 폴더 정리
+        root.walkBottomUp().filter { it.isDirectory && it != root && !isEngine(it.relativeTo(root).path) && (it.list()?.isEmpty() == true) }.forEach { it.delete() }
+    }
+
+    fun clearAll(root: File) {
+        root.listFiles()?.forEach { it.deleteRecursively() }
     }
 }
 

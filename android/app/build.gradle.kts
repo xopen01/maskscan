@@ -72,6 +72,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("androidx.webkit:webkit:1.12.1")
+    // 구글 문서 스캐너(가장자리 찾기·반듯하게 펴기). 화면·모델은 구글 플레이 서비스가 제공, 폰 안에서 처리
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
 }
