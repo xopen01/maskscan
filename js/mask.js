@@ -30,6 +30,10 @@ const TITLE_BEFORE_RE = new RegExp(`(?:${words(NR.TITLE_BEFORE_ENDINGS).join('|'
 const INDUSTRY = words(OR.INDUSTRY_SUFFIX).sort(byLenDesc);
 const NOT_ORGS = new Set(words(OR.NOT_ORGS));
 const DEPT_UNITS = words(OR.DEPT_UNITS).sort(byLenDesc);
+const DEPT_AUTO_UNITS = words(OR.DEPT_AUTO_UNITS || '').sort(byLenDesc);
+const NOT_DEPTS = new Set(words(OR.NOT_DEPTS || ''));
+const deptUnitOf = (w) => DEPT_AUTO_UNITS.find((u) => w.endsWith(u) && w.length - u.length >= 2);
+const deptLabel = (w) => OR.MASK_TEXT + (DEPT_UNITS.find((u) => w.endsWith(u) && w.length > u.length) || '');
 const KEEP_ORGS = new Set(words(KEEP_ORGS_TXT));
 const ENG_SUFFIX = words(OR.ENGLISH_SUFFIX);
 // 대문자로 시작하는 영문 낱말 2~4개 묶음
@@ -130,6 +134,8 @@ export function createSession() {
     rejected: new Set(),
     orgs: new Map(),        // 회사 → { letter, source }
     orgRejected: new Set(),
+    depts: new Set(),       // 부서로 확정(앞부분 XX)
+    deptRejected: new Set(),
     ignoredPii: new Set(),
     nextName: 0,
     nextOrg: 0,
@@ -169,6 +175,27 @@ export function removeOrg(session, name) { session.orgs.delete(name); session.or
 export function rejectOrg(session, name) { session.orgRejected.add(name); }
 
 export function ignorePii(session, key) { session.ignoredPii.add(key); }
+
+export function addDept(session, name) { session.deptRejected.delete(name); session.depts.add(name); }
+export function removeDept(session, name) { session.depts.delete(name); session.deptRejected.add(name); }
+export function rejectDept(session, name) { session.deptRejected.add(name); }
+
+// 부서 후보: '~팀·~부·~센터·~본부·~지점…'으로 끝나는 말 (조사는 떼고)
+function detectDepts(text) {
+  const out = [];
+  const re = new RegExp(`(?<!${W})([가-힣A-Za-z0-9&·]{3,14})(?!${W})`, 'g');
+  let m;
+  while ((m = re.exec(text))) {
+    let w = m[1];
+    const j = stripJosa(w);
+    if (j !== w && deptUnitOf(j)) w = j;
+    else if (/장$/.test(j) && deptUnitOf(j.slice(0, -1))) w = j.slice(0, -1);   // 재무팀장 → 재무팀
+    if (!deptUnitOf(w) || NOT_DEPTS.has(w) || !/^[가-힣A-Za-z]/.test(w)) continue;
+    if (/^\d/.test(w)) continue;
+    out.push({ name: w, start: m.index, end: m.index + w.length });
+  }
+  return out;
+}
 
 // ---------- 번호 ----------
 function shadowDigits(text) {
@@ -497,6 +524,7 @@ export function analyze(text, session) {
   for (const e of session.ai || []) {
     if (e.type === 'OG') {
       const n = stripJosa(e.name);
+      if (deptUnitOf(n) && !INDUSTRY.some((x) => n.endsWith(x))) continue;   // 부서 모양은 아래 부서 후보에서 처리
       if (n.length < 2 || KEEP_ORGS.has(n) || NOT_ORGS.has(n) || session.orgRejected.has(n) || /^\d+$/.test(n)) continue;
       const alsoPattern = orgFound.some((o) => o.name === n);   // 회사 모양 규칙에도 걸림
       if (e.conf >= NO.orgAutoConf || (alsoPattern && e.conf >= NO.orgCandConf)) { if (!session.orgs.has(n)) addOrg(session, n, 'ai'); }
@@ -548,6 +576,13 @@ export function analyze(text, session) {
     }
   }
 
+  // 4-1) 부서: 확정은 앞부분 XX, 나머지는 노란 부서 후보
+  const deptFound = detectDepts(text).filter((d) => !session.deptRejected.has(d.name) && !KEEP_ORGS.has(d.name));
+  for (const d of deptFound) {
+    if (taken(d.start, d.end)) continue;
+    spans.push({ start: d.start, end: d.end, t: session.depts.has(d.name) ? 'dept' : 'dcand', name: d.name });
+  }
+
   // 5) 애매한 후보
   const weakNames = [...new Set(weak.map((w) => w.name))].filter((n) => !session.names.has(n) && !session.rejected.has(n)).sort(byLenDesc);
   for (const n of weakNames) for (const o of occurrences(text, n, false)) if (!taken(o.start, o.end)) spans.push({ ...o, t: 'cand', name: n });
@@ -587,6 +622,8 @@ export function analyze(text, session) {
       segments.push({ t: 'name', label: `[성명${session.names.get(sp.name).letter}]`, orig, name: sp.name });
     } else if (sp.t === 'org') {
       segments.push({ t: 'org', label: `[회사${session.orgs.get(sp.name).letter}]`, orig, name: sp.name });
+    } else if (sp.t === 'dept') {
+      segments.push({ t: 'dept', label: deptLabel(sp.name), orig, name: sp.name });
     } else {
       segments.push({ t: sp.t, orig, name: sp.name });
     }
@@ -600,14 +637,17 @@ export function analyze(text, session) {
   const orgMap = [...session.orgs.entries()].filter(([n]) => used('org', n))
     .map(([n, v]) => ({ kind: 'org', label: `[회사${v.letter}]`, orig: n, source: v.source }));
 
+  const deptMap = [...session.depts].filter((n) => used('dept', n))
+    .map((n) => ({ kind: 'dept', label: deptLabel(n), orig: n, source: 'tap' }));
   return {
     segments,
-    mapping: [...nameMap, ...orgMap, ...fixedMap.values(), ...piiMap],
+    mapping: [...nameMap, ...orgMap, ...deptMap, ...fixedMap.values(), ...piiMap],
+    deptCandidates: [...new Set(segments.filter((g) => g.t === 'dcand').map((g) => g.name))],
     candidates: weakNames.filter((n) => used('cand', n)),
     orgCandidates: orgCands.filter((n) => used('ocand', n)),
   };
 }
 
 export function toPlain(segments) {
-  return segments.map((g) => (g.t === 'text' ? g.s : (g.t === 'cand' || g.t === 'ocand') ? g.orig : g.label)).join('');
+  return segments.map((g) => (g.t === 'text' ? g.s : (g.t === 'cand' || g.t === 'ocand' || g.t === 'dcand') ? g.orig : g.label)).join('');
 }

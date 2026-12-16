@@ -12,7 +12,7 @@ let pass = 0, fail = 0;
 const tbody = $('#rows');
 
 for (const c of CASES) {
-  let out = '', cands = [], orgCands = [], err = null;
+  let out = '', cands = [], orgCands = [], depts = [], err = null;
   try {
     const s = createSession();
     if (c.dict) s.dict = dict;
@@ -20,9 +20,10 @@ for (const c of CASES) {
     const r = analyze(c.input, s);
     out = toPlain(r.segments);
     cands = r.candidates;
+    depts = r.deptCandidates || [];
     orgCands = r.orgCandidates;
   } catch (e) { err = e; }
-  const ok = !err && out === c.expect && sameSet(cands, c.cands) && sameSet(orgCands, c.orgCands);
+  const ok = !err && out === c.expect && sameSet(cands, c.cands) && sameSet(orgCands, c.orgCands) && (!c.depts || sameSet(depts, c.depts));
   ok ? pass++ : fail++;
 
   const tr = document.createElement('tr');

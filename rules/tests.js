@@ -102,4 +102,7 @@ export const CASES = [
     ai: [{ type: 'PS', name: '국하은', conf: 0.97, src: 'fin' }, { type: 'PS', name: '모태린', conf: 0.95, src: 'fin' }], note: '금융 AI는 혼자서도 자동' },
   { group: 'AI 오탐 방지', input: '서 류누락에 대해 금융당국에 보고', expect: '서 류누락에 대해 금융당국에 보고',
     ai: [{ type: 'PS', name: '류누락', conf: 0.99, src: 'fin' }, { type: 'OG', name: '금융당국', conf: 0.99, src: 'fin' }], note: '이름 모양 아님·기관은 그대로' },
+  { group: '부서', input: '리스크관리팀에서 점검하고 재무팀장이 소비자보호부에 보고', expect: '리스크관리팀에서 점검하고 재무팀장이 소비자보호부에 보고',
+    depts: ['리스크관리팀', '재무팀', '소비자보호부'], note: '부서는 노란 후보(치환 전 글자는 그대로)' },
+  { group: '부서', input: '사실 내부 통제는 불확실하며 대부분 영업부 소관이다', expect: '사실 내부 통제는 불확실하며 대부분 영업부 소관이다', depts: [], note: '흔한 말은 부서 후보 아님' },
 ];

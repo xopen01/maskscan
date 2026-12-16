@@ -155,3 +155,8 @@ body.native #cam-msg .btn { margin: 6px; }
 
 /* 금융 AI 내려받기 안내 줄 (안드로이드 앱) */
 .fin-bar { position: fixed; left: 0; right: 0; top: 0; z-index: 25; background: #1971c2; color: #fff; font-size: 13px; text-align: center; padding: 5px 8px; cursor: pointer; }
+
+/* 부서 후보·부서 치환 */
+.cand.dept { background: #e5dbff; box-shadow: 0 0 0 1px #7048e8 inset; }
+.tag.dept { background: #ece3ff; color: #4a2b8f; }
+.cdlg-word b.dept { background: #e5dbff; box-shadow: 0 0 0 1px #7048e8 inset; }

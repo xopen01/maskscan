@@ -4,6 +4,7 @@ import { initEngine, recognizeAny, engineName, isAi } from './engine.js';
 import {
   createSession, analyze, toPlain, addName, removeName, rejectCandidate, ignorePii, KIND_NAME,
   addOrg, removeOrg, rejectOrg, parseDictionary,
+  addDept, removeDept, rejectDept,
 } from './mask.js';
 import { RULES_VERSION, RULES_DATE } from '../rules/version.js';
 import { NER_ENABLED } from '../rules/ner.js';
@@ -357,15 +358,15 @@ function renderReview() {
       } else {
         const sp = document.createElement('span');
         sp.dataset.t = g.t;
-        if (g.t === 'cand' || g.t === 'ocand') {
-          sp.className = 'cand' + (g.t === 'ocand' ? ' org' : '');
+        if (g.t === 'cand' || g.t === 'ocand' || g.t === 'dcand') {
+          sp.className = 'cand' + (g.t === 'ocand' ? ' org' : g.t === 'dcand' ? ' dept' : '');
           sp.textContent = g.orig;
           sp.dataset.name = g.name;
         } else {
-          sp.className = 'tag ' + ({ name: 'name', org: 'org', fixed: 'fixed' }[g.t] || 'pii');
+          sp.className = 'tag ' + ({ name: 'name', org: 'org', fixed: 'fixed', dept: 'dept' }[g.t] || 'pii');
           sp.textContent = g.label;
           sp.dataset.orig = g.orig;
-          if (g.t === 'name' || g.t === 'org') sp.dataset.name = g.name;
+          if (g.t === 'name' || g.t === 'org' || g.t === 'dept') sp.dataset.name = g.name;
           if (g.t === 'pii') { sp.dataset.key = g.key; sp.dataset.kind = g.kind; }
         }
         frag.appendChild(sp);
@@ -375,12 +376,13 @@ function renderReview() {
   }
   if (!text.trim()) box.textContent = '인식된 글자가 없습니다. [+ 추가 촬영]으로 다시 찍어 주세요.';
 
-  const nc = r.candidates.length, oc = r.orgCandidates.length;
+  const nc = r.candidates.length, oc = r.orgCandidates.length, dc = r.deptCandidates.length;
   const parts = [];
   if (nc) parts.push(`이름 후보 ${nc}`);
   if (oc) parts.push(`회사 후보 ${oc}`);
+  if (dc) parts.push(`부서 후보 ${dc}`);
   $('#cand-info').textContent = editing ? '' : (state.nerBusy ? 'AI가 회사·이름·주소 찾는 중… ' : '') + (parts.length ? parts.join(' · ') : '후보 없음');
-  const nc2 = nc + oc;
+  const nc2 = nc + oc + dc;
   $('#btn-cand-all').classList.toggle('hidden', editing || !nc2);
   const removed = removedLines();
   $('#btn-removed').textContent = `제거된 줄 ${removed.length}`;
@@ -396,7 +398,7 @@ function renderReview() {
     const b = document.createElement('td'); b.textContent = m.orig;
     const c = document.createElement('td'); c.className = 'src';
     c.textContent = m.source === 'dict' ? '단어장' : (m.kind === 'name' || m.kind === 'org')
-      ? `${KIND_NAME[m.kind]}·${{ auto: '자동', tap: '확정', manual: '직접', ai: 'AI' }[m.source] || ''}` : KIND_NAME[m.kind];
+      ? `${KIND_NAME[m.kind]}·${{ auto: '자동', tap: '확정', manual: '직접', ai: 'AI' }[m.source] || ''}` : m.kind === 'dept' ? '부서·확정' : KIND_NAME[m.kind];
     tr.append(a, b, c);
     tb.appendChild(tr);
   }
@@ -444,6 +446,16 @@ function onReviewTap(e) {
     pop(`"${n}" — 회사 이름이 맞나요?\n맞으면 문서 전체의 "${n}"을(를) [회사] 기호로 바꿉니다.`, [
       { label: '아님', fn: () => { rejectOrg(state.session, n); renderReview(); } },
       { label: '회사 맞음', cls: 'primary', fn: () => { addOrg(state.session, n, 'tap'); renderReview(); } },
+    ]);
+  } else if (t === 'dcand') {
+    pop(`"${n}" — 부서 이름이 맞나요?\n맞으면 문서 전체의 "${n}"을(를) 앞부분만 가려 바꿉니다. (예: XX팀)`, [
+      { label: '아님', fn: () => { rejectDept(state.session, n); renderReview(); } },
+      { label: '부서 맞음', cls: 'primary', fn: () => { addDept(state.session, n); renderReview(); } },
+    ]);
+  } else if (t === 'dept') {
+    pop(`${el.textContent} = "${n}"\n잘못 바뀌었으면 치환을 해제하세요.`, [
+      { label: '닫기' },
+      { label: '치환 해제', cls: 'danger', fn: () => { removeDept(state.session, n); renderReview(); } },
     ]);
   } else if (t === 'name' || t === 'org') {
     pop(`${el.textContent} = "${n}"\n잘못 바뀌었으면 치환을 해제하세요.`, [
@@ -543,20 +555,21 @@ function closeEditorIfOpen() {
 function confirmIfCandidates(next) {
   closeEditorIfOpen();
   if (state.nerBusy) { pop('AI가 아직 회사·이름·주소를 찾는 중입니다.\n잠시 후 다시 눌러 주세요.', [{ label: '확인', cls: 'primary' }]); return; }
-  const n = state.edited === null ? state.result.candidates.length + state.result.orgCandidates.length : 0;
+  const n = state.edited === null ? state.result.candidates.length + state.result.orgCandidates.length + state.result.deptCandidates.length : 0;
   if (!n) { next(); return; }
   openCandDialog(next);
 }
 
 // ---------- 노란 후보 정리창 ----------
 // 후보마다 [치환]/[그대로]를 고르고, 맨 위 버튼으로 한꺼번에 바꿈.
-// 처음 선택: 이름은 치환, 회사는 그대로(회사명은 남기는 경우가 많아서)
+// 처음 선택: 이름·부서는 치환, 회사는 그대로(회사명은 남기는 경우가 많아서)
 let candJob = null;
 function openCandDialog(next) {
   const plain = toPlain(state.result.segments);
   const items = [
     ...state.result.candidates.map((name) => ({ name, org: false, sub: true })),
     ...state.result.orgCandidates.map((name) => ({ name, org: true, sub: false })),
+    ...state.result.deptCandidates.map((name) => ({ name, dept: true, sub: true })),
   ];
   candJob = { items, next };
   $('#cdlg-title').textContent = `노란 후보 ${items.length}개가 남아 있습니다.\n하나씩 고르거나 위 버튼으로 한꺼번에 정하세요.`;
@@ -569,9 +582,10 @@ function openCandDialog(next) {
     const b = document.createElement('b');
     b.textContent = it.name;
     if (it.org) b.className = 'org';
+    if (it.dept) b.className = 'dept';
     const kind = document.createElement('span');
     kind.className = 'kind';
-    kind.textContent = it.org ? '회사' : '이름';
+    kind.textContent = it.org ? '회사' : it.dept ? '부서 (앞부분만 XX)' : '이름';
     const ctx = document.createElement('span');
     ctx.className = 'ctx';
     ctx.textContent = contextOf(plain, it.name);
@@ -605,6 +619,7 @@ function applyCandDialog() {
   if (!candJob) return;
   for (const it of candJob.items) {
     if (it.org) (it.sub ? addOrg(state.session, it.name, 'tap') : rejectOrg(state.session, it.name));
+    else if (it.dept) (it.sub ? addDept(state.session, it.name) : rejectDept(state.session, it.name));
     else (it.sub ? addName(state.session, it.name, 'tap') : rejectCandidate(state.session, it.name));
   }
   closeCandDialog();
@@ -667,6 +682,7 @@ async function shareOut() {
 function candAll() {
   for (const n of state.result.candidates) addName(state.session, n, 'tap');
   for (const n of state.result.orgCandidates) addOrg(state.session, n, 'tap');
+  for (const n of state.result.deptCandidates) addDept(state.session, n);
   renderReview();
 }
 
