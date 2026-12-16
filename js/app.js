@@ -36,6 +36,10 @@ state.session = newSession();
 // ---------- 안드로이드 앱 ----------
 // 앱 안에서 열리면 촬영·공유·복사를 앱 기능으로 처리 (고화질 카메라, 기본 공유창)
 const NATIVE = window.MaskScanAndroid || null;
+// 아이폰용 화면(ios.html): 브라우저 카메라 대신 아이폰 기본 카메라(최대 화질)로 찍음. 사진 앨범에는 저장되지 않음
+const IOS = !!window.MASKSCAN_IOS;
+const IS_IPHONE = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (!IOS && !NATIVE && IS_IPHONE) location.replace('ios.html');
 
 // ---------- 화면 전환 ----------
 function show(step) {
@@ -74,6 +78,13 @@ function hidePop() { $('#pop').classList.add('hidden'); }
 // ---------- ① 촬영 ----------
 async function openCamera() {
   const msg = $('#cam-msg');
+  if (IOS) {
+    msg.classList.remove('hidden');
+    $('#cam-msg-text').textContent = (state.pages.length ? `${state.pages.length}장 찍었어요.\n` : '')
+      + '아래 버튼을 누르면 아이폰 카메라가 열려요.\n찍은 뒤 [사진 사용]을 누르면 이 화면으로 돌아와요.';
+    $('#btn-cam').textContent = '아이폰 카메라로 찍기';
+    return;
+  }
   if (NATIVE) {
     msg.classList.remove('hidden');
     $('#cam-msg-text').textContent = state.pages.length
@@ -130,6 +141,7 @@ async function toggleTorch() {
 let queue = 0, busy = false;
 function shoot() {
   if (NATIVE) { NATIVE.openCamera(state.mode); return; }
+  if (IOS) { $('#ios-file').click(); return; }
   queue++;
   const f = $('#flash');
   f.classList.add('go');
@@ -642,7 +654,7 @@ function wipe() {
 
 // ---------- 새로고침(최신 버전 받기) ----------
 const APP_FILES = [
-  './', 'index.html', 'style.css', 'check.html', 'check.css', 'manifest.webmanifest', 'sw.js',
+  './', 'index.html', 'ios.html', 'style.css', 'check.html', 'check.css', 'manifest.webmanifest', 'manifest-ios.webmanifest', 'sw.js', 'js/ios-flag.js',
   'js/app.js', 'js/camera.js', 'js/ocr.js', 'js/paddle.js', 'js/engine.js', 'js/mask.js', 'js/ner.js', 'js/wordpiece.js', 'js/check.js',
   'rules/names.js', 'rules/numbers.js', 'rules/orgs.js', 'rules/ocr.js', 'rules/ner.js', 'rules/version.js', 'rules/tests.js',
   'lib/tesseract.min.js', 'lib/ort/ort.wasm.min.js',
@@ -701,7 +713,16 @@ function clearDict() {
 // ---------- 연결 ----------
 document.querySelectorAll('.mode button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 $('#btn-shutter').addEventListener('click', shoot);
-$('#btn-cam').addEventListener('click', () => (NATIVE ? NATIVE.openCamera(state.mode) : openCamera()));
+$('#btn-cam').addEventListener('click', () => (NATIVE ? NATIVE.openCamera(state.mode) : IOS ? $('#ios-file').click() : openCamera()));
+$('#ios-file').addEventListener('change', (e) => {
+  const files = [...(e.target.files || [])];
+  for (const f of files) {
+    state.pages.push({ id: ++pageSeq, blob: f, url: URL.createObjectURL(f), mode: state.mode, lines: null, blurry: false });
+  }
+  e.target.value = '';   // 같은 입력을 다시 쓸 수 있게 비움
+  renderThumbs();
+  openCamera();
+});
 $('#btn-scan').addEventListener('click', () => NATIVE?.openScanner());
 $('#btn-torch').addEventListener('click', toggleTorch);
 $('#btn-to-ocr').addEventListener('click', runOcr);
@@ -719,7 +740,8 @@ $('#dict-save').addEventListener('click', saveDict);
 $('#dict-close').addEventListener('click', closeDict);
 $('#dict-export').addEventListener('click', exportDict);
 $('#dict-clear').addEventListener('click', clearDict);
-document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${RULES_VERSION} (${RULES_DATE}) · ${engineName()}${NATIVE ? ' · 앱' : ''}`; });
+document.querySelectorAll('.ver').forEach((el) => { el.textContent = `규칙 ${RULES_VERSION} (${RULES_DATE}) · ${engineName()}${NATIVE ? ' · 앱' : IOS ? ' · 아이폰' : ''}`; });
+if (IOS) document.body.classList.add('native', 'ios');   // 브라우저 미리보기 숨김(앱 화면과 같은 배치)
 if (NATIVE) {
   document.body.classList.add('native');
   $('#btn-reload').classList.add('hidden');   // 앱은 새 버전을 앱 파일로 받음
