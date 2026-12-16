@@ -1,12 +1,32 @@
 {
  "tag": "ai-fin-3cf4d5d3d53c",
- "notes": "",
+ "notes": "\uae08\uc735 AI\ub97c \uc571 \ubcf8\uccb4\uc5d0\uc11c \ub3cc\ub824 \uba54\ubaa8\ub9ac\ub97c \ud06c\uac8c \uc904\uc600\uc5b4\uc694(\uc57d 1.3GB \u2192 0.4GB)\n\ud310\ub2e8 \uc18d\ub3c4\ub3c4 \ube68\ub77c\uc838\uc694",
  "files": [
   {
    "name": "fin.onnx",
    "url": "https://github.com/xopen01/maskscan/releases/download/ai-fin-3cf4d5d3d53c/fin.onnx",
    "sha256": "3cf4d5d3d53cb5aa6bca784bf07b950ab983db5eaced56623dca5054c5066149",
    "size": 244910600
+  },
+  {
+   "name": "fin_vocab.txt",
+   "url": "https://github.com/xopen01/maskscan/releases/download/ai-fin-3cf4d5d3d53c/fin_vocab.txt",
+   "sha256": "3495da81d25c4def3cf65be8925c0b3530a98d1af385d947375ef0652a5ff212",
+   "size": 1090395
+  },
+  {
+   "name": "fin_labels.json",
+   "url": "https://github.com/xopen01/maskscan/releases/download/ai-fin-3cf4d5d3d53c/fin_labels.json",
+   "sha256": "8a519ca6dc225dcb37baefc4035ca0099b8dfeab44b36d1c056a37414d6a0c95",
+   "size": 69
+  }
+ ],
+ "native": [
+  {
+   "name": "fin.ort",
+   "url": "https://github.com/xopen01/maskscan/releases/download/ai-fin-3cf4d5d3d53c/fin.ort",
+   "sha256": "bb7777dcbac1c43ba573b18585a0b6221c55623432823f3907986ced4c9e6243",
+   "size": 224307144
   },
   {
    "name": "fin_vocab.txt",
