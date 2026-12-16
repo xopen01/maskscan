@@ -98,4 +98,8 @@ export const CASES = [
     ai: [{ type: 'PS', name: '석지오', conf: 0.7, src: 'ner' }, { type: 'PS', name: '석지오', conf: 0.93, src: 'pii' }], note: '두 AI가 같이 찾으면 자동' },
   { group: 'AI 오탐 방지', input: '전단채 편입 시 서명란 공란 확인', expect: '전단채 편입 시 서명란 공란 확인',
     ai: [{ type: 'PS', name: '전단채', conf: 0.87, src: 'pii' }, { type: 'PS', name: '서명란', conf: 0.87, src: 'pii' }] },
+  { group: 'AI 이름', input: '국하은 진술과 모태린 진술이 다르다', expect: '[성명A] 진술과 [성명B] 진술이 다르다',
+    ai: [{ type: 'PS', name: '국하은', conf: 0.97, src: 'fin' }, { type: 'PS', name: '모태린', conf: 0.95, src: 'fin' }], note: '금융 AI는 혼자서도 자동' },
+  { group: 'AI 오탐 방지', input: '서 류누락에 대해 금융당국에 보고', expect: '서 류누락에 대해 금융당국에 보고',
+    ai: [{ type: 'PS', name: '류누락', conf: 0.99, src: 'fin' }, { type: 'OG', name: '금융당국', conf: 0.99, src: 'fin' }], note: '이름 모양 아님·기관은 그대로' },
 ];

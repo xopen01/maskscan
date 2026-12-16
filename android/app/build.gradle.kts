@@ -56,10 +56,18 @@ android {
 }
 
 // 웹앱 파일(저장소 맨 위)을 앱 안 assets/web 으로 복사 — 화면·규칙·AI 모델을 한 곳에서 관리
+// 금융 AI(학습 결과)가 있으면 앱에는 그것만 넣고, 웹용 두 AI(ner·pii)는 빼서 용량을 줄임
+val finDir = rootProject.file("../.fin-model")
+val hasFin = File(finDir, "fin.onnx").exists()
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("..")) {
         include("index.html", "style.css", "check.html", "check.css")
         include("js/**", "rules/**", "lib/**", "lang/**", "models/**", "icons/**")
+        if (hasFin) exclude("models/ner.onnx", "models/ner_vocab.txt", "models/ner_labels.json", "models/pii.onnx", "models/pii_vocab.txt", "models/pii_labels.json")
+    }
+    if (hasFin) from(finDir) {
+        include("fin.onnx", "fin_vocab.txt", "fin_labels.json")
+        into("models")
     }
     into(layout.buildDirectory.dir("generated/webassets/web"))
 }

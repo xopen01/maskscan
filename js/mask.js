@@ -502,7 +502,9 @@ export function analyze(text, session) {
       if (e.conf >= NO.orgAutoConf || (alsoPattern && e.conf >= NO.orgCandConf)) { if (!session.orgs.has(n)) addOrg(session, n, 'ai'); }
       else if (e.conf >= NO.orgCandConf) orgFound.push({ name: n, pos: e.pos || 0 });
     } else if (e.type === 'PS') {
-      const n = stripJosa(e.name);
+      // AI가 이름만 정확히 짚은 경우 '하은·지은'처럼 조사 모양으로 끝나는 이름을 잘라내지 않음
+      let n = stripJosa(e.name);
+      if (n !== e.name && n.length === 2 && plausibleName(e.name)) n = e.name;
       if (!/^[가-힣]{2,4}$/.test(n) || STOP.has(n) || TITLES.includes(n) || session.rejected.has(n)) continue;
       const alsoRule = weak.some((w) => w.name === n);   // 규칙도 이름 후보로 봄(조사 붙은 이름 등)
       // 다른 AI도 같은 이름을 찾음 (세 글자 이상만: 두 글자는 일반 단어와 헷갈림)
@@ -510,7 +512,7 @@ export function analyze(text, session) {
       const aloneOk = (NO.personAloneAuto || {})[e.src || 'ner'] !== false;
       const strongAi = aloneOk && e.conf >= NO.personAutoConf && n.length >= 3;   // 두 글자는 일반 단어와 헷갈려 AI 단독 자동 치환 안 함
       if ((strongAi || ((alsoRule || alsoOther) && e.conf >= NO.personCandConf)) && plausibleName(n)) { if (!session.names.has(n)) addName(session, n, 'ai'); }
-      else if (e.conf >= NO.personCandConf) weak.push({ name: n, pos: e.pos || 0 });
+      else if (e.conf >= NO.personCandConf && plausibleName(n)) weak.push({ name: n, pos: e.pos || 0 });   // 이름 모양일 때만 후보
     }
   }
 

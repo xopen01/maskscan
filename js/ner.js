@@ -1,7 +1,8 @@
 // AI 회사·사람 이름·주소 찾기. 기기 안에서만 실행.
 //  - ner: KoELECTRA-small 개체명 인식(회사·사람)
 //  - pii: KLUE-RoBERTa 개인정보 인식(사람·주소)
-import { NER_OPTIONS as N, PII_ENABLED } from '../rules/ner.js';
+//  - fin: 금융 말뭉치 AI(KF-DeBERTa 학습본, 사람·회사·주소) — 안드로이드 앱에만 들어 있음(용량이 커서)
+import { NER_OPTIONS as N, PII_ENABLED, FIN_ENABLED } from '../rules/ner.js';
 import { loadVocab, tokenize } from './wordpiece.js';
 
 const abs = (p) => new URL(p, document.baseURI).href;
@@ -23,6 +24,10 @@ export function initNer() {
     if (!ort) throw new Error('AI 엔진 파일을 불러오지 못했습니다');
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = abs('lib/ort/');
+    // 안드로이드 앱: 금융 AI 하나로 사람·회사·주소를 모두 찾음. 없거나 실패하면 웹과 같은 두 AI로
+    if (FIN_ENABLED && window.MaskScanAndroid) {
+      try { return [await loadModel(ort, 'fin')]; } catch (e) { console.error('금융 AI 불러오기 실패', e); }
+    }
     const [ner, pii] = await Promise.all([
       loadModel(ort, 'ner'),
       // 개인정보 모델은 실패해도 기존 모델만으로 계속
@@ -104,7 +109,7 @@ async function runModel(m, out, toks) {
   return ents;
 }
 
-// 결과: [{ type: 'PS' | 'OG' | 'AD', name, conf, pos, src: 'ner' | 'pii' }]
+// 결과: [{ type: 'PS' | 'OG' | 'AD', name, conf, pos, src: 'ner' | 'pii' | 'fin' }]
 //  (같은 모델·종류·이름은 가장 높은 확신도 하나)
 export async function findEntities(text) {
   const models = await initNer();
@@ -113,7 +118,7 @@ export async function findEntities(text) {
   for (const m of models) {
     const toks = tokenize(m.vocab, out);
     if (!toks.length) continue;
-    const want = m.name === 'pii' ? ['PS', 'AD'] : ['PS', 'OG'];
+    const want = { pii: ['PS', 'AD'], ner: ['PS', 'OG'], fin: ['PS', 'OG', 'AD'] }[m.name] || ['PS', 'OG'];
     for (const e of await runModel(m, out, toks)) {
       if (!want.includes(e.type)) continue;
       let end = e.end;

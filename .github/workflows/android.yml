@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', 'js/**', 'rules/**', 'lib/**', 'lang/**', 'models/**', 'icons/**', 'index.html', 'style.css', '.github/workflows/android.yml']
+    paths: ['android/**', 'train/**', 'js/**', 'rules/**', 'lib/**', 'lang/**', 'models/**', 'icons/**', 'index.html', 'style.css', '.github/workflows/android.yml']
 concurrency: { group: android, cancel-in-progress: true }
 permissions: { contents: write }
 jobs:
@@ -14,6 +14,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: 금융 AI 받기 (model-fin 브랜치, 학습 결과)
+        run: |
+          git fetch --depth=1 origin model-fin
+          mkdir -p .fin-model
+          for f in $(git ls-tree --name-only FETCH_HEAD); do git show "FETCH_HEAD:$f" > ".fin-model/$f"; done
+          cd .fin-model && sha256sum -c parts.sha256
+          cat ner_fin.onnx.part* > fin.onnx && cp tok_vocab.txt fin_vocab.txt && cp ner_fin_labels.json fin_labels.json
+          ls -la fin.*
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
