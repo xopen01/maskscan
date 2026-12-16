@@ -1,4 +1,5 @@
-# 금융 말뭉치 AI(KF-DeBERTa)에 사람·회사·주소 찾기 학습 → ONNX int8 → model-fin 브랜치에 결과 저장
+# 금융 말뭉치 AI(KF-DeBERTa)에 사람·회사·주소 찾기 학습 → ONNX int8 → model-fin-next 브랜치에 결과 저장
+# (앱이 쓰는 건 model-fin 브랜치. 비교해서 나을 때만 옮김)
 name: train-ner
 on:
   workflow_dispatch:
@@ -10,7 +11,7 @@ permissions: { contents: write }
 jobs:
   train:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 355
     defaults: { run: { working-directory: train } }
     steps:
       - uses: actions/checkout@v4
@@ -24,17 +25,20 @@ jobs:
       - name: 교재 만들기
         run: |
           mkdir -p data
-          python gen_finance.py data/syn_train.jsonl 12000 1
+          python gen_finance.py data/syn_train.jsonl 15000 2
           python gen_finance.py data/syn_test.jsonl 800 7 test
       - name: 사전 점검(소량)
         run: SMOKE=1 TRAIN_MINUTES=3 EPOCHS=1 OUT_DIR=out_smoke python train_ner.py
       - name: 학습
-        run: TRAIN_MINUTES=230 EPOCHS=3 OUT_DIR=out python train_ner.py
-      - name: 결과를 model-fin 브랜치에 저장
+        run: TRAIN_MINUTES=295 EPOCHS=2 OUT_DIR=out python train_ner.py
+      - name: 압축 전 원본 보관(다음 학습을 이어서 하려고, 90일)
+        uses: actions/upload-artifact@v4
+        with: { name: ner-fin-fp32, path: train/model_fp32, retention-days: 90 }
+      - name: 결과를 model-fin-next 브랜치에 저장(비교 후 좋으면 model-fin 으로 옮김)
         run: |
           cd out
           split -b 90m -d ner_fin.onnx ner_fin.onnx.part && rm ner_fin.onnx
           sha256sum ner_fin.onnx.part* > parts.sha256
-          git init -q -b model-fin && git add -A
+          git init -q -b model-fin-next && git add -A
           git -c user.name=train-bot -c user.email=train-bot@users.noreply.github.com commit -q -m "학습 결과 ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" model-fin
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" model-fin-next

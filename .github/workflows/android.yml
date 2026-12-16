@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', 'train/**', 'js/**', 'rules/**', 'lib/**', 'lang/**', 'models/**', 'icons/**', 'index.html', 'style.css', '.github/workflows/android.yml']
+    paths: ['android/**', 'js/**', 'rules/**', 'lib/**', 'lang/**', 'models/**', 'icons/**', 'index.html', 'style.css', '.github/workflows/android.yml']
 concurrency: { group: android, cancel-in-progress: true }
 permissions: { contents: write }
 jobs:

@@ -228,6 +228,42 @@ def ocr_noise(text, spans):
     return new, ns
 
 
+# ---------------- 깨진 글자·화면 글자 (모두 '아님') ----------------
+# 흐린 사진에서 나오는 글자 조각이나 화면 메뉴 글자를 이름·회사로 보지 않도록 연습
+UI_WORDS = ("복사 공유 공유(Claude로) 직접 수정 후보 없음 전체 삭제 촬영 인식 검토·보내기 추가 촬영 치환표 단어장 "
+            "노란 글자 탭해서 확정 제거된 줄 화면에만 표시 보내지 않음 파일 편집 보기 삽입 서식 도구 표 창 도움말 "
+            "홈 레이아웃 참조 검토 머리글 바닥글 쪽 번호 맑은 고딕 바탕 굴림 확대 축소 저장 인쇄 미리 보기").split()
+JAMO = 'ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㅏㅓㅗㅜㅡㅣ'
+COMMON = list(set(''.join(SURNAMES + GIVEN + WORDS) + '예청타노오이는수시지에르면아하여제대로것으로'))
+SYMS = "∠/+-~%'\".,:;|_=<>()[]·…"
+
+
+def garble():
+    k = r.random()
+    if k < 0.25:
+        return r.choice(UI_WORDS) + (' ' + r.choice(UI_WORDS) if r.random() < 0.5 else '')
+    if k < 0.35:
+        return r.choice(['SKT', 'KT', 'LG U+']) + f' {r.randint(1, 12)}:{r.randint(0, 59):02d}'
+    out = ''
+    for _ in range(r.randint(2, 10)):
+        c = r.random()
+        if c < 0.35: out += r.choice(COMMON)                      # 흔한 한글 글자(이름처럼 보이는 조각)
+        elif c < 0.55: out += chr(r.randint(0xAC00, 0xD7A3))    # 아무 한글 글자
+        elif c < 0.7: out += r.choice(JAMO)
+        elif c < 0.8: out += str(r.randint(0, 9))
+        elif c < 0.9: out += r.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ')
+        else: out += r.choice(SYMS)
+        if r.random() < 0.15: out += ' '
+    return out.strip() or '가나'
+
+
+def add_noise(text, spans):
+    """문장 앞뒤에 깨진 글자 조각을 붙임(구간 위치 보정)"""
+    pre = garble() + ' ' if r.random() < 0.6 else ''
+    post = ' ' + garble() if r.random() < 0.6 or not pre else ''
+    return pre + text + post, [[s + len(pre), e + len(pre), l] for s, e, l in spans]
+
+
 def make(n, frames, seed):
     global r
     r = random.Random(seed)
@@ -239,13 +275,21 @@ def make(n, frames, seed):
             off = len(text) + (1 if text else 0)
             text = (text + ' ' if text else '') + t
             spans += [[s + off, e + off, l] for s, e, l in sp]
+        if NOISE and r.random() < 0.3:
+            if r.random() < 0.12:
+                yield ' '.join(garble() for _ in range(r.randint(1, 4))), []   # 깨진 글자만 있는 줄
+                continue
+            text, spans = add_noise(text, spans)
         yield ocr_noise(text, spans)
 
+
+NOISE = True
 
 if __name__ == '__main__':
     path, n = sys.argv[1], int(sys.argv[2])
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 1
-    frames = TEST_FRAMES if len(sys.argv) > 4 and sys.argv[4] == 'test' else FRAMES
+    test = len(sys.argv) > 4 and sys.argv[4] == 'test'
+    frames = TEST_FRAMES if test else FRAMES
     with open(path, 'w', encoding='utf-8') as f:
         for text, spans in make(n, frames, seed):
             f.write(json.dumps({'text': text, 'spans': spans}, ensure_ascii=False) + '\n')
