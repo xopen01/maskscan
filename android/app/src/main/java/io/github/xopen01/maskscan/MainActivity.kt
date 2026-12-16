@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -95,15 +96,12 @@ class MainActivity : ComponentActivity() {
         web.evaluateJavascript("window.__nativeShots && window.__nativeShots($arr)", null)
     }
 
+    /** 화면(WebView) 만들기 — 화면 엔진이 죽으면 새로 만들 때도 씀 */
     @SuppressLint("SetJavaScriptEnabled")
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // 지난번에 남았을 수 있는 임시 파일 정리(화면 준비 전이라 안전하게 전부 지움)
-        TempFiles.clearAll(cacheDir)
-        window.statusBarColor = Color.parseColor("#111111")
-        window.navigationBarColor = Color.parseColor("#111111")
-
+    private fun createWeb() {
         web = WebView(this)
+        // 화면 엔진이 메모리 부족으로 쉽게 정리되지 않게(화면에 떠 있을 때만)
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         web.setBackgroundColor(Color.parseColor("#111111"))
         web.settings.apply {
             javaScriptEnabled = true
@@ -121,9 +119,50 @@ class MainActivity : ComponentActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean =
                 req.url.host != LocalServer.HOST   // 앱 밖 주소로는 이동하지 않음
+
+            // 화면 엔진이 죽어도(메모리 부족 등) 앱이 검은 화면으로 멈추거나 꺼지지 않게 새로 띄움
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                onRendererGone(view)
+                return true
+            }
         }
         web.addJavascriptInterface(Bridge(), "MaskScanAndroid")
         setContentView(web)
+    }
+
+    private val goneTimes = ArrayList<Long>()
+
+    private fun onRendererGone(view: WebView) {
+        // 금융 AI를 불러오다 죽었으면 이 폰에는 무거운 것 → 다음부터 일반 AI로
+        if (FinModel.loading) FinModel.markTooHeavy(this)
+        FinModel.loading = false
+        CaptureStore.clear()
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        view.destroy()
+        val now = System.currentTimeMillis()
+        goneTimes.removeAll { now - it > 60_000 }
+        goneTimes.add(now)
+        if (goneTimes.size > 3) {   // 1분에 여러 번 죽으면 멈추고 안내
+            setContentView(android.widget.TextView(this).apply {
+                text = "화면을 띄우지 못했습니다.\n앱을 닫았다가 다시 열어 주세요."
+                setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#111111")); textSize = 18f; setPadding(48, 200, 48, 48)
+            })
+            return
+        }
+        createWeb()
+        web.loadUrl("https://${LocalServer.HOST}/web/index.html")
+        android.widget.Toast.makeText(this, if (FinModel.isTooHeavy(this)) "메모리가 부족해 일반 AI로 다시 시작했습니다" else "화면을 다시 불러왔습니다", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 지난번에 남았을 수 있는 임시 파일 정리(화면 준비 전이라 안전하게 전부 지움)
+        TempFiles.clearAll(cacheDir)
+        window.statusBarColor = Color.parseColor("#111111")
+        window.navigationBarColor = Color.parseColor("#111111")
+
+        createWeb()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -146,7 +185,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         CaptureStore.clear()
         TempFiles.deleteNewSince(cacheDir, emptySet())   // 브라우저 엔진 파일 빼고 모두
-        web.destroy()
+        try { web.destroy() } catch (_: Exception) { }
         super.onDestroy()
     }
 
@@ -220,6 +259,10 @@ class MainActivity : ComponentActivity() {
                 web.loadUrl("https://${LocalServer.HOST}/web/index.html")
             }
         }
+
+        /** 화면이 금융 AI를 불러오기 시작·끝 알림(불러오다 화면 엔진이 죽으면 이 폰에선 금융 AI를 끔) */
+        @JavascriptInterface
+        fun finLoading(on: Boolean) { FinModel.loading = on }
 
         @JavascriptInterface
         fun nativeApi(): Int = WebBundle.NATIVE_API

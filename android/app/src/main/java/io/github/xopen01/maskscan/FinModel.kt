@@ -1,5 +1,6 @@
 package io.github.xopen01.maskscan
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import org.json.JSONObject
@@ -21,6 +22,18 @@ object FinModel {
     @Volatile var pct = 0
     @Volatile var message = ""
     private var thread: Thread? = null
+    /** 화면이 금융 AI를 불러오는 중인지 */
+    @Volatile var loading = false
+
+    /** 금융 AI는 화면 안에서 약 1.3GB 메모리를 씀 → 메모리 6GB 미만 폰과, 불러오다 화면이 죽었던 폰은 일반 AI로 */
+    private const val MIN_RAM = 5_000_000_000L
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("fin", Context.MODE_PRIVATE)
+    fun markTooHeavy(ctx: Context) = prefs(ctx).edit().putBoolean("tooHeavy", true).apply()
+    fun isTooHeavy(ctx: Context) = prefs(ctx).getBoolean("tooHeavy", false)
+    fun totalRam(ctx: Context): Long = try {
+        ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
+    } catch (e: Exception) { 0L }
+    fun deviceOk(ctx: Context) = !isTooHeavy(ctx) && totalRam(ctx) >= MIN_RAM
 
     fun dir(ctx: Context) = File(ctx.filesDir, "models")
 
@@ -53,6 +66,7 @@ object FinModel {
 
     /** 새 버전을 받기 전까지 예전 금융 AI를 계속 쓸 수 있는지(예전 파일이 온전히 있음) */
     fun isUsable(ctx: Context): Boolean {
+        if (!deviceOk(ctx)) return false
         if (isReady(ctx)) return true
         val m = manifest(ctx) ?: return false
         return marker(ctx).exists() && m.all { File(dir(ctx), it.name).exists() }
@@ -65,6 +79,11 @@ object FinModel {
     } catch (e: Exception) { false }
 
     fun statusJson(ctx: Context): String {
+        if (!deviceOk(ctx)) {
+            // 이 폰에서는 금융 AI를 쓰지 않음(받지도 않음) → 화면은 앱에 든 일반 AI로
+            return JSONObject().put("state", "none").put("usable", false).put("lowRam", true)
+                .put("ramGb", totalRam(ctx) / 1_000_000_000.0).toString()
+        }
         val st = when {
             state == "downloading" -> "downloading"
             manifest(ctx) == null -> "none"

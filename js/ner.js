@@ -37,7 +37,10 @@ export function initNer() {
     // 안드로이드 앱: 금융 AI 하나로 사람·회사·주소를 모두 찾음. 없거나 실패하면 웹과 같은 두 AI로
     // (금융 AI는 처음 실행 때 내려받음. 아직 없으면 앱에 들어 있는 일반 AI로)
     if (FIN_ENABLED && window.MaskScanAndroid && finReady()) {
-      try { return [await loadModel(ort, 'fin')]; } catch (e) { console.error('금융 AI 불러오기 실패', e); }
+      // 불러오는 동안 앱에 알림: 이때 메모리 부족으로 화면이 죽으면 앱이 이 폰에선 금융 AI를 끔
+      try { window.MaskScanAndroid.finLoading?.(true); return [await loadModel(ort, 'fin')]; }
+      catch (e) { console.error('금융 AI 불러오기 실패', e); }
+      finally { window.MaskScanAndroid.finLoading?.(false); }
     }
     const [ner, pii] = await Promise.all([
       loadModel(ort, 'ner'),

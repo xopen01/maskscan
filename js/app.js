@@ -173,6 +173,7 @@ async function drain() {
 
 // 앱 카메라에서 돌아옴: 메모리에 있는 사진을 한 장씩 받아 옴(받는 즉시 앱 쪽에서는 지워짐)
 window.__nativeShots = async (ids) => {
+  if (NER_ENABLED && !layerOn()) initNer().catch(() => {});   // 찍는 동안 AI를 미리 불러 둠
   for (const id of ids || []) {
     try {
       const r = await fetch('/capture/' + encodeURIComponent(id), { cache: 'no-store' });
@@ -273,7 +274,11 @@ function finLayer(st) {
     : String(st.notes || '금융 AI 인식 성능을 개선했어요').split('\n');
   if (st.state === 'error') {
     showLayer({ title: '금융 AI 받기 실패', notes, msg: `${st.msg}\n인터넷 연결을 확인하고 다시 시도해 주세요.`,
-      buttons: [{ label: '다시 시도', cls: 'primary', fn: () => { NATIVE.finDownload(); finLayer({ ...st, state: 'downloading', pct: 0 }); } }] });
+      buttons: [
+        // 회사망 등에서 계속 안 받아질 때 갇히지 않게: 이번에는 앱에 든 일반 AI로 쓰고 다음에 열 때 다시 받음
+        { label: '일반 AI로 쓰기', fn: () => { finSt = null; hideLayer(); toast(st.update ? '지금 금융 AI로 계속해요. 다음에 열 때 다시 받아요' : '일반 AI로 써요. 다음에 열 때 다시 받아요', 3500); } },
+        { label: '다시 시도', cls: 'primary', fn: () => { NATIVE.finDownload(); finLayer({ ...st, state: 'downloading', pct: 0 }); } },
+      ] });
     return;
   }
   const warn = `${st.pct || 0}% · ` + (st.metered ? '모바일 데이터로 받는 중이에요. 데이터 요금이 나올 수 있어요.' : '다 받을 때까지 잠시만 기다려 주세요');
@@ -898,7 +903,8 @@ setMode('paper');
 renderThumbs();
 show('capture');
 // 인식 엔진은 미리 불러 둠(대기 시간 단축)
-setTimeout(() => initEngine().catch(() => {}).finally(() => { if (NER_ENABLED) initNer().catch(() => {}); }), 500);
+// 앱: 금융 AI(메모리 약 1.3GB)는 여는 순간이 아니라 첫 사진을 찍은 뒤 미리 불러옴(앱 시작을 가볍게)
+setTimeout(() => initEngine().catch(() => {}).finally(() => { if (NER_ENABLED && !NATIVE) initNer().catch(() => {}); }), 500);
 
 // ---------- 바탕화면 앱 설치 ----------
 // 서비스 워커는 설치 조건용(아무것도 저장하지 않음)
